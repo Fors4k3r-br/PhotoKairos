@@ -184,3 +184,26 @@ function setup({ isPhotosTab = true, onAction = () => 'handled' } = {}) {
 }
 
 console.log('OK: sentinela PWA com ativação real, pool contra intervenção do Chrome, duplo toque e reload preservado.');
+
+// Voltar repetido durante um lote deve preservar o histórico até a conclusão.
+for (const depth of [PWA_BACK_EXIT_DEPTH, PWA_BACK_POOL_DEPTH]) {
+  const history = createChromeHistory();
+  let busy = true;
+  let actions = 0;
+  const controller = createPwaBackNavigation({
+    history, location: { href: 'https://example.test' },
+    getTargetDepth: () => depth, isBusy: () => busy,
+    onAction: () => { actions++; return 'handled'; }
+  });
+  history.onPopstate(() => controller.onPopstate());
+  history.userGesture();
+  controller.markActivation();
+  for (let i = 0; i < 10; i++) {
+    assert.equal(history.hardwareBack(), 'popstate');
+    assert.equal(history.index, depth);
+  }
+  assert.equal(actions, 0);
+  busy = false;
+  history.hardwareBack();
+  assert.equal(actions, 1);
+}

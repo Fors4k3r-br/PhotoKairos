@@ -19,8 +19,10 @@ export function createPwaBackNavigation({
   location,
   getTargetDepth,
   onAction,
+  isBusy = () => false,
   onSuppressed = () => {}
 } = {}) {
+  let restoring = false;
   let depth = 0;
   let exiting = false;
   let suppressedPopstates = 0;
@@ -116,6 +118,21 @@ export function createPwaBackNavigation({
       if (suppressedPopstates === 0) clearFailsafe();
       onSuppressed();
       return 'suppressed';
+    }
+    // Durante uma operação, restaura a entrada existente em vez de consumir
+    // o sentinela em cada toque. O popstate de retorno não é uma nova ação.
+    if (restoring && history.state?.[HISTORY_STATE_KEY] && history.state.depth === depth) {
+      restoring = false;
+      return 'restored';
+    }
+    restoring = false;
+    if (!exiting && depth > 0 && isBusy() && typeof history.go === 'function') {
+      const current = history.state?.[HISTORY_STATE_KEY] ? Number(history.state.depth) : 0;
+      if (current < depth) {
+        restoring = true;
+        try { history.go(depth - current); return 'blocked'; }
+        catch { restoring = false; }
+      }
     }
     depth = Math.max(0, depth - 1);
     if (exiting) return 'exiting';

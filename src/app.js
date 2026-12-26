@@ -149,8 +149,9 @@ function safeStorage(action, key, value) {
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
   const metaTheme = $('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.content = theme === 'dark' ? '#0d1420' : '#172033';
+  if (metaTheme) metaTheme.content = theme === 'dark' ? '#161f2e' : '#ffffff';
 }
 applyTheme(safeStorage('get', 'theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 
@@ -199,6 +200,7 @@ onEvent($('#toastClose'), 'click', hideToast);
 // As recompensas voltarão com a validação SSV. Não iniciar o SDK no login.
 function syncGalleryButtonVisibility() {
   const showGallery = Boolean(isAndroid);
+  $('#listToolbar')?.classList.toggle('four-sources', showGallery && PLATFORM_POLICY.zipImport);
   $$('.js-pick-gallery').forEach(el => {
     el.hidden = !showGallery;
   });
@@ -294,35 +296,49 @@ function chooseGpsReplacement(items, otherCount) {
    Barras de progresso
    ============================================================ */
 function makeProgress(root) {
-  let hideTimer;
-  const label = $('.label', root);
-  const pct = $('.pct', root);
-  const bar = $('.bar', root);
+  let hideTimer, started = null;
+  const label = $('.label', root), pct = $('.pct', root);
+  const track = $('.progress-track', root), bar = $('.bar', root);
+  const stage = $('.stage', root), eta = $('.eta', root);
+  const fileLine = $('.progress-file', root), filename = $('bdi', fileLine);
   const api = {
-    base: '',
-    suffix: '',
-    visible: () => Boolean(root && !root.hidden),
-    set(fraction, text) {
-      if (!root) return;
+    base: '', suffix: '', active: false,
+    visible: () => !root.hidden,
+    set(fraction, text, index = 0, total = 0, name = '') {
       clearTimeout(hideTimer);
+      const now = performance.now();
       const preparing = fraction === null;
+      if (!api.active || preparing) started = null;
+      if (!preparing && started === null) started = now;
+      api.active = true;
       root.classList.toggle('preparing', preparing);
-      api.base = text;
-      const value = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+      const value = fraction >= 1 ? 100 : Math.min(99, Math.max(0, Math.round(fraction * 100)));
       root.hidden = false;
-      if (label) label.textContent = text + api.suffix;
-      if (pct) pct.textContent = preparing ? '' : `${value}%`;
-      if (bar) {
-        bar.style.width = `${value}%`;
-        bar.classList.toggle('done', value >= 100);
+      label.textContent = total ? `Foto ${index} de ${total}` :
+        preparing ? 'Preparando fotos' : root.id === 'saveProgress' ? 'Processamento' : 'Carregamento';
+      pct.textContent = preparing ? '' : `${value}%`;
+      if (preparing) track.removeAttribute('aria-valuenow');
+      else track.setAttribute('aria-valuenow', String(value));
+      bar.style.width = `${value}%`;
+      bar.classList.toggle('done', value === 100);
+      api.base = text.charAt(0).toUpperCase() + text.slice(1);
+      api.refresh();
+      filename.textContent = name;
+      fileLine.hidden = !name;
+      fileLine.title = name;
+      const elapsed = (now - started) / 1000;
+      eta.textContent = '';
+      if (fraction > 0 && fraction < 1 && elapsed >= 1.5 && index > 1) {
+        const seconds = Math.max(1, Math.round(elapsed * (1 - fraction) / fraction));
+        const duration = seconds < 60 ? seconds + ' s' : Math.round(seconds / 60) + ' min';
+        eta.textContent = ' (~' + duration + ' restantes)';
       }
     },
-    refresh() {
-      if (root && label) label.textContent = api.base + api.suffix;
-    },
+    refresh() { stage.textContent = api.base + api.suffix; },
     hide(delay = 0) {
-      if (!root) return;
       clearTimeout(hideTimer);
+      api.active = false;
+      api.suffix = '';
       hideTimer = setTimeout(() => {
         root.hidden = true;
         root.classList.remove('preparing');
@@ -333,6 +349,11 @@ function makeProgress(root) {
 }
 const loadProgress = makeProgress($('#loadProgress'));
 const saveProgress = makeProgress($('#saveProgress'));
+let preparingExport = false;
+function processingPhotos() {
+  return state.loading || state.exporting || preparingExport || loadProgress.active || saveProgress.active;
+}
+
 
 let loadCancelRequested = false;
 const cancelLoadBtn = $('#cancelLoadBtn');
@@ -492,7 +513,7 @@ function showHome() {
   pwaBackNavigation?.sync();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
-if (homeNavButton) homeNavButton.onclick = () => { if (!preparingExport && !state.exporting) showHome(); };
+if (homeNavButton) homeNavButton.onclick = () => { if (!processingPhotos()) showHome(); };
 const startFromHome = $('#startFromHome');
 async function startFromHomeWithPermissions() {
   if (isNativeAndroid) {
@@ -526,7 +547,7 @@ if (startFromHome) startFromHome.onclick = () => { void startFromHomeWithPermiss
 $$('.stepper button[data-step]').forEach(button => {
   button.onclick = () => {
     const target = Number(button.dataset.step);
-    if (preparingExport || state.exporting || target > state.maxStep || target === state.step) return;
+    if (processingPhotos() || target > state.maxStep || target === state.step) return;
     goTo(target);
   };
 });
@@ -534,7 +555,7 @@ $$('.stepper button[data-step]').forEach(button => {
 const backBtn = $('#backBtn');
 if (backBtn) {
   backBtn.onclick = () => {
-    if (preparingExport || state.exporting || account.playing) return;
+    if (processingPhotos() || account.playing) return;
     lastExitBackAt = 0;
     if (state.step === 4 && state.results) {
       const allSucceeded = state.results.list.length > 0 && state.results.list.every(result => result.ok);
@@ -554,7 +575,7 @@ if (backBtn) {
 const nextBtn = $('#nextBtn');
 if (nextBtn) {
   nextBtn.onclick = async () => {
-    if (preparingExport || state.exporting || account.playing) return;
+    if (processingPhotos() || account.playing) return;
     switch (state.step) {
       case 1:
         if (state.loading) return toast('Aguarde o carregamento das fotos terminar.', 'warning');
@@ -597,8 +618,7 @@ let lastExitBackAt = 0;
 const EXIT_DOUBLE_TAP_MS = 1500;
 
 function handleBackNavigation({ nativeExit = false } = {}) {
-  if (state.exporting || state.loading) return 'handled';
-  if (preparingExport) return 'handled';
+  if (processingPhotos()) return 'handled';
 
   if (homeView || state.step === 1) {
     const now = Date.now();
@@ -647,8 +667,12 @@ function installBackNavigation() {
     const appPlugin = window.Capacitor?.Plugins?.App;
     if (typeof appPlugin?.addListener === 'function') {
       Promise.resolve(appPlugin.addListener('backButton', () => {
-        const rewardDialog = document.querySelector('#confirmDialog.reward-dialog[open]');
-        if (rewardDialog) return rewardDialog.close('cancel');
+        const dialog = document.querySelector('dialog[open]');
+        if (dialog && (dialog.classList.contains('reward-dialog') || processingPhotos())) {
+          dialog.close('cancel');
+          return;
+        }
+        if (processingPhotos()) return;
         if (account.playing) return;
         handleBackNavigation({ nativeExit: true });
       })).then(listener => {
@@ -660,6 +684,12 @@ function installBackNavigation() {
     }
     return;
   }
+  // Para navegações que saem do documento, o navegador decide se oferece confirmação.
+  onEvent(window, 'beforeunload', event => {
+    if (!processingPhotos()) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
   if (PLATFORM_ID !== Platform.ANDROID_PWA) return;
 
   // O Chromium marca entradas de histórico criadas sem ativação real como
@@ -670,6 +700,7 @@ function installBackNavigation() {
     history: window.history,
     location: window.location,
     getTargetDepth: () => (homeView || state.step === 1 ? PWA_BACK_EXIT_DEPTH : PWA_BACK_POOL_DEPTH),
+    isBusy: processingPhotos,
     onAction: () => handleBackNavigation()
   });
   window.__photoKairosPwaBackNavigation = pwaBackNavigation;
@@ -2557,7 +2588,7 @@ async function addFiles(entries, handlesByKey = new Map(), { source = 'files', m
           break;
         }
         const item = candidateItems[i];
-        loadProgress.set(progress((i / candidateItems.length) * 0.4), `${isNativeAndroid ? 'Salvando cópia temporária' : 'Preparando cópias temporárias'} ${i + 1} de ${candidateItems.length} · ${item.file.name}`);
+        loadProgress.set(progress((i / candidateItems.length) * 0.4), isNativeAndroid ? 'Salvando cópia temporária' : 'Preparando cópias temporárias', i + 1, candidateItems.length, item.file.name);
         try {
 
           const stagingPromise = immediateStagingPromises.get(item.id) || stageGalleryFile(
@@ -2653,7 +2684,7 @@ async function addFiles(entries, handlesByKey = new Map(), { source = 'files', m
         break;
       }
       const item = addedItems[n];
-      loadProgress.set(progress(baseFraction + (n / addedItems.length) * spanFraction), `${isNativeAndroid ? 'Carregando' : 'Miniaturas e metadados'} ${n + 1} de ${addedItems.length} · ${item.file.name}`);
+      loadProgress.set(progress(baseFraction + (n / addedItems.length) * spanFraction), 'Miniaturas e metadados', n + 1, addedItems.length, item.file.name);
 
       if (item.copyFailed) {
         continue;
@@ -2924,9 +2955,9 @@ onEvent($('#zipFiles'), 'change', async e => {
           await showImportPreparation('Identificando fotos compatíveis…');
           check();
         },
-        async beforeExtract(index, total) {
+        async beforeExtract(index, total, name) {
           check();
-          loadProgress.set(0.3 * index / total, `Extraindo foto ${index + 1} de ${total}…`);
+          loadProgress.set(0.3 * index / total, 'Extraindo foto do ZIP', index + 1, total, name);
           if (!index || performance.now() - lastPaint >= 50) {
             await paintProgress();
             check();
@@ -2971,8 +3002,8 @@ onEvent(document, 'click', async e => {
         await requestAndroidGpsPermission();
         nativePermissionChecked = true;
       }
-    }, (index, total) => {
-      loadProgress.set(0.5 * index / total, `Lendo foto ${index + 1} de ${total} da galeria…`);
+    }, (index, total, name) => {
+      loadProgress.set(0.5 * index / total, 'Lendo a galeria', index + 1, total, name);
     });
     if (!nativeEntries?.length) loadProgress.hide();
     if (nativeEntries === null) {
@@ -3120,7 +3151,7 @@ async function importSafDirectory() {
         break;
       }
       const source = files[i];
-      loadProgress.set(0.5 * i / files.length, `Lendo ${i + 1} de ${files.length} · ${source.name}`);
+      loadProgress.set(0.5 * i / files.length, 'Lendo a pasta', i + 1, files.length, source.name);
       const file = await readSafFile(source.uri, {
         name: source.name,
         type: source.mimeType || 'application/octet-stream',
@@ -4429,7 +4460,7 @@ async function exportCopies(results, maxCount = null, quota = null) {
     const { item, date } = pairs[i];
     const onStage = stage => {
       const [fraction, text] = stages[stage] || [0, stage];
-      saveProgress.set((i + fraction) / total, `Foto ${i + 1} de ${total} · ${item.file.name} — ${text}`);
+      saveProgress.set((i + fraction) / total, text, i + 1, total, pairs[i].output.name || item.file.name);
     };
     onStage('write');
     const row = { id: item.id, name: item.file.name, oldDate: formatExifDate(item.metadataDate, true) || '', newDate: formatDate(date, true), gpsStatus: item.gpsStatus || 'not_checked' };
@@ -4440,7 +4471,7 @@ async function exportCopies(results, maxCount = null, quota = null) {
     } catch (err) {
       upsertExportResult(results, { ...row, ok: false, savedAs: '', confirmed: '', outcome: exportCancelRequested && /^Cópia SAF cancelada pelo usuário\.$/.test(err.message) ? 'cancelled' : 'error', error: err.message });
     }
-    saveProgress.set((i + 1) / total, `Foto ${i + 1} de ${total} · ${item.file.name} — concluída`);
+    saveProgress.set((i + 1) / total, saved ? 'Foto concluída' : 'Foto não salva', i + 1, total, pairs[i].output.name || item.file.name);
     processed = i + 1;
     // Uma falha de rede após a gravação nunca dispara restauração do arquivo.
     if (reservation) {
@@ -4583,11 +4614,13 @@ async function exportReplace(results, maxCount = null, quota = null) {
         stage =>
           saveProgress.set(
             (i + (stage === 'write' ? 0 : 0.5)) / total,
-            `Foto ${i + 1} de ${total} · ${item.file.name} — ${stage === 'write' ? 'gravando a data' : 'verificando'}`
+            stage === 'write' ? 'Gravando a data' : 'Verificando', i + 1, total, item.file.name
           ),
         { preserveLastModified }
       );
+      saveProgress.set((i + 0.7) / total, 'Substituindo o original', i + 1, total, item.file.name);
       const reread = await overwriteTargetFile(item, result.file, sourceFile, { shouldCancel: () => exportCancelRequested });
+      saveProgress.set((i + 0.85) / total, 'Conferindo o arquivo', i + 1, total, item.file.name);
       if (!await matchesFileBytes(result.file, reread)) {
         throw new Error('O arquivo substituído não corresponde byte a byte ao conteúdo processado.');
       }
@@ -4628,7 +4661,7 @@ async function exportReplace(results, maxCount = null, quota = null) {
       if (backup && !message.startsWith('FALHA CRÍTICA:')) { try { await deleteBackup(recoveryId); } catch {} }
       upsertExportResult(results, { ...row, ok: false, savedAs: '', confirmed: '', outcome: exportCancelRequested && !message.startsWith('FALHA CRÍTICA') && /^Gravação SAF cancelada pelo usuário\.$/.test(err.message) ? 'cancelled' : 'error', error: message });
     }
-    saveProgress.set((i + 1) / total, `Foto ${i + 1} de ${total} · ${item.file.name} — concluída`);
+    saveProgress.set((i + 1) / total, saved ? 'Foto concluída' : 'Foto não salva', i + 1, total, item.file.name);
     processed = i + 1;
     // Uma falha de rede após a gravação nunca dispara restauração do arquivo.
     if (reservation) {
@@ -4646,7 +4679,6 @@ async function exportReplace(results, maxCount = null, quota = null) {
   }
 }
 
-let preparingExport = false;
 async function startExport() {
   if (account.playing) return;
   if (preparingExport || state.exporting) return;

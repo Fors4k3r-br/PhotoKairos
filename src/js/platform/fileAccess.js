@@ -152,7 +152,7 @@ export async function pickNativeAndroidMedia(beforeRead = null, onRead = null) {
   const entries = [];
 
   for (const [index, row] of rows.entries()) {
-    onRead?.(index, rows.length);
+    onRead?.(index, rows.length, row?.name || '');
     const uri = row?.safUri || row?.uri;
     if (!uri) continue;
     const name = row.name || 'foto';

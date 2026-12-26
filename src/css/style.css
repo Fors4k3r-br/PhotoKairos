@@ -166,7 +166,7 @@ button, input, select { font: inherit; color: inherit; }
 .app-header {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: calc(14px + env(safe-area-inset-top, 0px)) 18px 14px;
-  background: #172033; color: #fff;
+  background: var(--surface); color: var(--text); border-bottom: 1px solid var(--line);
 }
 /* No APK, MainActivity já aplica os WindowInsets do Android ao conteúdo.
    Não somar novamente o safe-area-inset-top no cabeçalho nativo. */
@@ -177,12 +177,13 @@ html.capacitor-android .app-header { padding-top: 14px; }
   background: linear-gradient(135deg, #3b74d9, #2459bd); color: #fff;
 }
 .app-header h1 { font-size: 1.1rem; font-weight: 700; letter-spacing: -0.01em; }
-.app-header p { font-size: 0.82rem; color: #b9c5d9; }
+.app-header p { font-size: 0.82rem; color: var(--muted); }
 .icon-btn {
   width: 44px; height: 44px; border-radius: 12px; border: 0; background: rgba(255, 255, 255, 0.12);
   color: inherit; cursor: pointer; display: grid; place-items: center; flex: none;
 }
-.icon-btn:hover { background: rgba(255, 255, 255, 0.2); }
+.app-header .icon-btn { background: var(--surface-2); border: 1px solid var(--line); color: var(--primary); }
+.app-header .icon-btn:hover { background: var(--primary-weak); }
 
 .stepper {
   position: sticky; top: 0; z-index: 20; background: var(--surface);
@@ -218,60 +219,23 @@ html.capacitor-android .app-header { padding-top: 14px; }
   padding: 0 16px;
   pointer-events: none;
 }
-.progress-dock .progress { pointer-events: auto; margin: 0 0 10px; padding: 12px 14px; }
-.progress-dock .small-note { margin: 7px 0 0; }
-
-.progress-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  font-size: 0.9rem;
-  margin-bottom: 8px;
-}
-.progress-head .label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.progress-head .pct {
-  flex: none;
+.progress-dock .progress {
+  pointer-events: auto; margin: 0 0 10px; padding: 12px 14px 14px;
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
 }
-
-.progress-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-}
-.progress-row .progress-track {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 12px;
-}
+.progress-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
+.progress-head strong { min-width:0; font-size:.96rem; font-weight:650; overflow-wrap:anywhere; }
+.progress-head .pct:not(:empty)::before { content:' · '; }
+.progress-detail, .progress-file { font-size:.84rem; line-height:1.45; margin-top:7px; }
+.progress-file, .progress-detail .eta { color:var(--muted); }
+.progress-file { margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.progress-file bdi { font-family:ui-monospace,monospace; }
 .progress-cancel-btn {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  border: 1.5px solid var(--line);
-  background: var(--surface-2);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 0;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  flex:none; min-height:40px; padding:0 12px; border-radius:10px; font-size:.85rem;
+  font-weight:600; cursor:pointer; color:var(--danger); background:var(--danger-weak);
+  border:1px solid var(--danger); border-color:color-mix(in srgb,var(--danger) 45%,transparent);
 }
-.progress-cancel-btn:hover:not(:disabled) {
-  background: var(--danger-weak);
-  border-color: var(--danger);
-  color: var(--danger);
-}
+.progress-cancel-btn:hover:not(:disabled) { box-shadow:inset 0 0 0 1px var(--danger); }
 .progress-cancel-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -323,7 +287,9 @@ main { max-width: 760px; margin: 0 auto; padding: 18px 16px calc(var(--bar-h) + 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .field:last-child { margin-bottom: 0; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
-.field-row .field { margin-bottom: 0; }
+.field-row .field { margin-bottom: 0; min-width: 0; }
+.field-row input, .field-row select { min-width:0; max-width:100%; }
+@media (max-width: 380px) { .field-row { grid-template-columns: minmax(0,1fr); } }
 label, .label-like { font-size: 0.88rem; font-weight: 650; }
 input[type='date'], input[type='time'], input[type='number'], input[type='text'], .select {
   width: 100%; min-height: 48px; padding: 0 12px; border: 1.5px solid var(--line); border-radius: 12px;
@@ -422,11 +388,25 @@ input[type='checkbox']:disabled { opacity: .5; cursor: not-allowed; }
 .list-count { display: flex; flex-direction: column; }
 .list-count strong { font-size: 1.05rem; }
 .list-count span { font-size: 0.82rem; }
-.toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.list-toolbar .toolbar-actions { flex: 1 1 100%; flex-wrap: wrap; }
-.list-toolbar .toolbar-actions .select { flex: 1 1 140px; min-width: 0; }
-.list-toolbar .toolbar-actions .btn { flex: none; }
-.hint { font-size: 0.84rem; margin-bottom: 12px; }
+.toolbar-actions { display:grid; width:100%; min-width:0; gap:8px; grid-auto-rows:1fr; }
+.toolbar-actions .btn.small, .list-toolbar .toolbar-actions .select {
+  width:100%; height:100%; min-height:44px; min-width:0; border-radius:12px;
+}
+.toolbar-actions .btn.small { padding:6px 4px; overflow-wrap:anywhere; }
+.toolbar-actions .compact { min-width:0; }
+.list-toolbar .toolbar-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.list-toolbar.four-sources .toolbar-actions, .selection-bar .toolbar-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.list-toolbar #sort { grid-column:1/-1; }
+#selAllBtn { border-color:var(--primary); color:var(--primary); }
+@media (min-width: 500px) {
+  .list-toolbar.four-sources .toolbar-actions, .selection-bar .toolbar-actions { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media (min-width: 700px) {
+  .list-toolbar .toolbar-actions { grid-template-columns:repeat(3,minmax(0,1fr)) minmax(168px,1.6fr); }
+  .list-toolbar.four-sources .toolbar-actions { grid-template-columns:repeat(4,minmax(0,1fr)) minmax(168px,1.6fr); }
+  .list-toolbar #sort { grid-column:auto; }
+}
+
 .selection-bar {
   position: sticky; top: 72px; z-index: 15; display: flex; align-items: center; justify-content: space-between; gap: 10px;
   flex-wrap: wrap; padding: 10px 12px; margin-bottom: 10px; border-radius: 14px; background: var(--primary-weak);
@@ -669,7 +649,7 @@ input[type='checkbox']:disabled { opacity: .5; cursor: not-allowed; }
   padding: 8px 14px calc(8px + var(--safe-bottom));
 }
 .action-inner { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; }
-.action-inner .btn { min-height: 48px; font-size: 0.96rem; }
+.action-inner .btn { min-height: 48px; min-width:0; padding:5px 8px; font-size: 0.96rem; overflow-wrap:anywhere; }
 #backBtn { flex: 0 0 34%; }
 #nextBtn { flex: 1; }
 #backBtn[hidden] { display: none !important; }
@@ -975,10 +955,20 @@ input[type='checkbox']:disabled { opacity: .5; cursor: not-allowed; }
   gap: 8px;
   margin-bottom: 14px;
 }
-.token-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.token-chips, #intervalChips {
+  display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr;
+}
+#intervalChips { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#intervalChips .chip:first-child { grid-column:1/-1; }
+#intervalChips .chip, .token-chips .token-chip {
+  padding:6px 3px; min-width:0; min-height:44px; text-align:center; overflow-wrap:anywhere;
+}
+@media (min-width:520px) {
+  .token-chips { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media (min-width:730px) {
+  #intervalChips { grid-template-columns:repeat(8,minmax(0,1fr)); }
+  #intervalChips .chip:first-child { grid-column:span 2; }
 }
 .token-chip {
   min-height: 36px;
@@ -1130,6 +1120,9 @@ html.capacitor-android .action-inner .btn { min-height: 46px; }
 .account-panel h3, .account-panel p { margin: 0 0 8px; }
 .account-panel p:empty { display: none; }
 .account-panel .account-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.account-actions > .btn { flex:1 1 130px; padding-inline:10px; }
+.account-actions #addCredits, .account-actions #adPrivacy { flex-basis:100%; }
+.account-panel #accountProfile, #destinationLabel { overflow-wrap:anywhere; }
 .account-panel #accountBalance { font-weight: 600; }
 .account-panel #accountMode { font-size: .875rem; }
 .account-panel #googleButton { max-width: 100%; }

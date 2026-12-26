@@ -1,7 +1,16 @@
-export const APP_VERSION = '0.7.8';
-export const APP_BUILD = 108;
+export const APP_VERSION = '0.7.9';
+export const APP_BUILD = 109;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.9', build: 109, date: '2026-12-26',
+    changes: [
+      'O cabeçalho acompanha o tema e o botão Todas ganhou destaque na seleção de fotos.',
+      'As opções de importação, os intervalos e os campos do nome se alinham à largura da tela.',
+      'O progresso mostra a foto, o percentual, a etapa, o arquivo e uma estimativa de tempo quando disponível.',
+      'A proteção contra voltar durante uma operação também cobre a preparação e a leitura das fotos.'
+    ]
+  },
   {
     version: '0.7.8', build: 108, date: '2026-12-26',
     changes: [

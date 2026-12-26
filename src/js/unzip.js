@@ -111,7 +111,7 @@ export async function extractPhotoFilesFromZip(file, { onProgress, onScan, befor
   const result = [];
   let completed = 0;
   for (const entry of imageEntries) {
-    if (beforeExtract) await beforeExtract(completed, imageEntries.length);
+    if (beforeExtract) await beforeExtract(completed, imageEntries.length, entry.path);
     const compressed = bytes.subarray(entry.dataStart, entry.dataEnd);
     const content = entry.method === 0 ? compressed.slice() : await inflateRaw(compressed);
     if (content.byteLength !== entry.uncompressedSize) throw new Error(`Tamanho incorreto após extrair ${entry.path}.`);
