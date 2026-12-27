@@ -334,6 +334,7 @@ jobs:
           grep -i 'AppPlugin' "$PLUGINS_JSON"
 
       - name: Compilar APK Pro
+        if: ${{ !inputs.gerar_aab }}
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -354,7 +355,7 @@ jobs:
           fi
 
       - name: Verificar assinatura Android
-        if: env.BUILD_TYPE == 'release'
+        if: ${{ !inputs.gerar_aab && env.BUILD_TYPE == 'release' }}
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           if [ -z "$APKSIGNER" ]; then
@@ -366,6 +367,7 @@ jobs:
             android/app/build/outputs/apk/release/app-release.apk
 
       - name: Ler versão do changelog.js e preparar APK Pro
+        if: ${{ !inputs.gerar_aab }}
         run: |
           APP_VERSION=$(node -e "const fs = require('fs'); const s = fs.readFileSync('changelog.js', 'utf8'); const m = s.match(/APP_VERSION\s*=\s*'([^']+)'/); if (!m) { console.error('APP_VERSION ausente em changelog.js'); process.exit(1); } console.log(m[1]);")
           SRC="$(ls android/app/build/outputs/apk/${BUILD_TYPE}/*.apk | head -n1)"
@@ -395,12 +397,14 @@ jobs:
       - name: Verificar assinatura do AAB
         if: ${{ inputs.gerar_aab && env.BUILD_TYPE == 'release' }}
         run: |
-          jarsigner -verify -verbose -certs \
+          jarsigner -verify -strict \
             android/app/build/outputs/bundle/release/app-release.aab
 
       - name: Preparar AAB Pro
         if: ${{ inputs.gerar_aab }}
         run: |
+          APP_VERSION=$(node -e "const fs = require('fs'); const s = fs.readFileSync('changelog.js', 'utf8'); const m = s.match(/APP_VERSION\s*=\s*'([^']+)'/); if (!m) { console.error('APP_VERSION ausente em changelog.js'); process.exit(1); } console.log(m[1]);")
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
           SRC="android/app/build/outputs/bundle/release/app-release.aab"
           BASENAME="PhotoKairos_v${APP_VERSION}_Pro"
           mkdir -p dist-aab
@@ -418,7 +422,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publicar APK Pro nos Artifacts (zip)
-        if: ${{ !inputs.apk_direto }}
+        if: ${{ !inputs.gerar_aab && !inputs.apk_direto }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.APK_BASENAME }}
@@ -427,7 +431,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publicar APK Pro nos Artifacts (APK direto)
-        if: ${{ inputs.apk_direto }}
+        if: ${{ !inputs.gerar_aab && inputs.apk_direto }}
         uses: actions/upload-artifact@v7
         with:
           path: dist-apk/*.apk
@@ -435,11 +439,11 @@ jobs:
           if-no-files-found: error
 
       - name: Aviso - Release só com APK assinado
-        if: ${{ inputs.publicar_release && env.BUILD_TYPE != 'release' }}
+        if: ${{ !inputs.gerar_aab && inputs.publicar_release && env.BUILD_TYPE != 'release' }}
         run: echo "::warning::Release não publicada, porque este build Pro é de debug. Configure os Secrets do keystore para release."
 
       - name: Publicar em Releases
-        if: ${{ inputs.publicar_release && env.BUILD_TYPE == 'release' }}
+        if: ${{ !inputs.gerar_aab && inputs.publicar_release && env.BUILD_TYPE == 'release' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RASCUNHO: ${{ inputs.release_rascunho }}
