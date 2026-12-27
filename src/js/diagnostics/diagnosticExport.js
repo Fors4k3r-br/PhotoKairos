@@ -35,3 +35,20 @@ export function buildDiagnosticAttachmentRequests(records = [], classifySeverity
   });
   return [...byItem.values()];
 }
+
+export function authorizedPhotos(choice, requests) {
+  return choice === 'attach' ? [...new Map(requests.map(r=>[r.itemId,r])).values()] : [];
+}
+
+export function consentPrompt(records,requests) {
+  const events = requests.flatMap(r=>r.occurrences.map(o=>records[o.occurrence-1]));
+  const gps = events.some(r=> /gps|location|redact/i.test([r.module,r.stage,r.reason,r.code].join(' ')) ||
+    [r.gpsStatus,r.originalGpsStatus,r.status].some(s=>['redacted','incomplete','not_read'].includes(s)) ||
+    ['error','failed'].includes(r.gpsStatus));
+  return {
+    title:'Incluir as fotos no diagnóstico?',
+    text:`Encontramos ${events.length} erro(s) ou aviso(s) em ${requests.length} foto(s). O diagnóstico é salvo no seu aparelho e só sai dele se você enviá-lo por e-mail. Você pode incluir essas fotos no arquivo ZIP para facilitar a correção. Cada foto é anexada uma única vez. ⚠️ A foto original contém dados pessoais, como localização GPS, data e horário. Ela será incluída sem nenhuma alteração. Envie o ZIP somente se você concordar com isso.` +
+      (gps ? '\n\nEste erro está relacionado à localização da foto. Para investigá-lo, a foto precisa ser enviada com os dados originais, incluindo a localização.' : ''),
+    cancelLabel:'Não incluir fotos',okLabel:'Concordo (anexar fotos)'
+  };
+}

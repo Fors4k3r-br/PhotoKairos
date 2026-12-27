@@ -5,10 +5,12 @@ compatibility_date = "2026-12-26"
 [[d1_databases]]
 binding = "DB"
 database_name = "photokairos-db"
-database_id = "748face2-f9f3-477c-b04e-d2a4325958f4"
+database_id = "SEU_DATABASE_ID"
 migrations_dir = "migrations"
 
 [vars]
+# Use a mesma unidade recompensada real do APK Free. Vazio desativa SSV.
+ADMOB_REWARDED_UNIT_ID_FREE = ""
 CORS_ORIGINS = "https://fors4k3r-br.github.io,https://localhost"
 GOOGLE_CLIENT_ID_FREE = "464326940227-uikkr29jrja1fsgff58ujbg0kgb1kkhp.apps.googleusercontent.com"
 GOOGLE_CLIENT_ID_PRO = "464326940227-elc4pbbf6v97je8mhqludqikkvus6e04.apps.googleusercontent.com"

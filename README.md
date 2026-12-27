@@ -2,9 +2,13 @@
 
 A versão e o build ficam em `changelog.js`. Os comandos `npm run check` e `npm run build` atualizam os caches do Service Worker a partir de APP_BUILD.
 
-## Atualização da 0.7.3 · Pendências
+## Sessões Pro e vídeos Free
 
-Copie o conteúdo de PhotoKairos-main para a raiz do projeto, incluindo as pastas ocultas. Preserve o wrangler.toml local. Se a Etapa 3 já está em produção, atualize apenas o cliente pelo GitHub Pages e pelos workflows dos APKs. Não republique o Worker, não recrie o segredo e não reaplique migrações.
+Preserve wrangler.toml. Veja worker/README.md antes de implantar o Worker e configurar os vídeos de produção. O APK Free só oferece a recompensa com uma unidade real correspondente no servidor e no aplicativo ou em modo de demonstração isolado. O retorno do SDK não libera créditos em produção.
+
+A partir do décimo vídeo concluído, a próxima oferta ressalta que os créditos expiram à meia-noite de Brasília. Cada novo vídeo confirmado continua valendo dez fotos. Atualize também o Worker para remover o teto anterior.
+
+Na edição Pro com licença ativa, na etapa Fotos ou Revisão, escolha Salvar sessão. O JSON contém nomes e parâmetros da fila, sem arquivos ou permissões. Guarde-o em local privado. Para retomar, entre em Fotos, escolha Carregar sessão, abra o JSON e selecione os originais ou o mesmo ZIP. Confira a lista, escolha Usar encontradas e confirme. Arquivos com o mesmo nome, tamanho e data são associados na ordem de seleção. Escolha a pasta de destino novamente. A sessão salva a configuração da fila, não o histórico de créditos ou o resultado das gravações.
 
 A retomada vale para o lote aberto. Nova sessão descarta a fila. Mantenha o app aberto e a permissão da pasta até concluir. O botão Processar fotos pendentes considera apenas os itens sem créditos. Para erros, cancelamentos ou mudanças de configuração, use Alterar configurações. A numeração dos nomes é calculada sobre o lote original. O saldo na Revisão é uma consulta. O servidor autoriza novamente ao salvar.
 
@@ -19,7 +23,7 @@ A retomada vale para o lote aberto. Nova sessão descarta a fila. Mantenha o app
 
 No APK Free, é possível escolher e preparar fotos sem entrar. Para exportar, entre com Google e mantenha acesso à internet, inclusive com uma conta Pro. Para cópias, escolha uma pasta em Salvar. O aplicativo verifica a gravação antes de confirmar o consumo. A Web continua ilimitada durante os testes. O APK Pro exige login e confirmação online da licença Pro em cada exportação, inclusive ao retomar um lote. Contas Free podem preparar fotos e devem usar o APK Free para exportar com créditos.
 
-O servidor concede à conta Free dez fotos por dia de Brasília, mais bônus existentes no dia. A cota anterior do aparelho não é importada. A conta Pro dispensa a cota mesmo no APK Free. Instalar o APK Pro não promove a conta. Os anúncios premiados estão pausados até a validação SSV.
+O servidor concede à conta Free dez fotos por dia de Brasília, mais bônus existentes no dia. A cota anterior do aparelho não é importada. A conta Pro dispensa a cota mesmo no APK Free. Instalar o APK Pro não promove a conta. A ativação dos vídeos de produção exige a configuração SSV documentada em worker/README.md.
 
 O app envia ao Worker a credencial Google durante o login. A sessão do PhotoKairos e os dados de exibição são cifrados no IndexedDB. Proteja todos os sites na mesma origem contra scripts não confiáveis. Sair remove a sessão local. Os eventos de cota não levam imagens, nomes ou coordenadas. Nunca inclua SESSION_SECRET, senhas ou keystores no repositório.
 

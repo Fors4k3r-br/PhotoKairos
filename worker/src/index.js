@@ -1,3 +1,4 @@
+import { intent, callback, REWARD_WARNING_AT, unit, day } from './ssv.js';
 const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const SESSION_ISSUER = 'photokairos-api';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -103,7 +104,7 @@ async function authenticate(request, env) {
 }
 
 function saoPauloDate() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return day(Date.now());
 }
 
 function corsHeaders(request, env) {
@@ -148,16 +149,19 @@ const live = "status='pending' AND created_at > datetime('now','-15 minutes')";
 const held = `(SELECT COALESCE(SUM(photo_count),0) FROM usage_events e
   WHERE e.user_id=daily_quotas.user_id AND e.quota_date=daily_quotas.quota_date AND ${live})`;
 
-async function handleStatus(userId, env) {
+async function handleStatus(userId, env, demo, op) {
   const date = saoPauloDate();
   await ensureDailyQuota(env.DB, userId, date);
+  const receipt = !demo && op && await env.DB.prepare(`SELECT t.quota_date FROM reward_transactions t
+    JOIN reward_intents i USING(operation_id) WHERE i.user_id=? AND i.operation_id=?`).bind(userId,op).first();
   const row = await env.DB.prepare(`SELECT edition, used_photos, bonus_photos, reward_count, ${held} AS reserved
     FROM daily_quotas JOIN users ON users.id=daily_quotas.user_id WHERE user_id=? AND quota_date=?`)
     .bind(userId, date).first();
   if (!row) return json({ error: 'user-not-found' }, 404);
   const pro = row.edition === 'pro';
   const limit = 10 + row.bonus_photos;
-  return json({ accountId: userId, edition: row.edition, quotaDate: date, unlimited: pro,
+  return json({ rewardWarningAt: REWARD_WARNING_AT, rewardUnit: demo ? null : unit(env),
+    creditedDate: receipt?.quota_date || null, accountId: userId, edition: row.edition, quotaDate: date, unlimited: pro,
     dailyLimit: pro ? null : limit, baseDailyLimit: 10, bonusPhotos: row.bonus_photos,
     rewardCount: row.reward_count, usedPhotos: row.used_photos, reservedPhotos: row.reserved,
     remainingPhotos: pro ? null : Math.max(0, limit - row.used_photos - row.reserved) });
@@ -217,12 +221,11 @@ async function route(request, env, demo) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   if (url.pathname === '/api/health' && request.method === 'GET') return json({ ok: true, service: 'photokairos-api' });
   if (url.pathname === '/api/auth/google' && request.method === 'POST') return handleGoogleLogin(request, env);
-  if (url.pathname === '/api/reward-ad' && request.method === 'POST') {
-    return json({ error: 'reward-ssv-not-configured', message: 'A concessão de créditos por anúncio só será habilitada após a validação SSV do Google AdMob.' }, 501);
-  }
+  if (!demo && url.pathname === '/api/reward/ssv' && request.method === 'GET') return callback(url,env);
   const userId = await authenticate(request, env);
   if (!userId) return json({ error: 'unauthorized' }, 401);
-  if (url.pathname === '/api/status' && request.method === 'GET') return handleStatus(userId, env);
+  if (url.pathname === '/api/status' && request.method === 'GET') return handleStatus(userId, env, demo, url.searchParams.get('operationId'));
+  if (!demo && url.pathname === '/api/reward/intent' && request.method === 'POST') return intent(env,userId);
   if (demo && url.pathname === '/api/demo/reward' && request.method === 'POST')
     return demo(request, env, userId, saoPauloDate());
   const usage = url.pathname.match(/^\/api\/(consume|reserve|commit|cancel)$/);

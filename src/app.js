@@ -1,6 +1,8 @@
+import { snapshot, readSnapshot, restore } from './js/photoSession.js';
 import { outcome, classifyResults, outcomeLabel, resultDiagnostic, retryLabel, quotaText } from './js/exportResults.js';
 import { mountAccount } from './js/account/panel.js';
 import { APP_VERSION } from '../changelog.js';
+import { expiryMessage } from './js/account/rewardSequence.js';
 import { isFreeEdition, isAppEditionConfigured, isNativeAndroidApp } from './js/platform/admobFree.js';
 import {
   canPickDestinationFolder,
@@ -23,7 +25,7 @@ import { sha256Hex, classifySaveWriteTrace, readGpsReferenceBytes, detectProvide
 import { savePendingBackup, getBackup, markBackupCommitted, deleteBackup, listBackups } from './js/metadata/recoveryStore.js';
 import { enableReorder, getGroupDropPosition } from './js/reorder.js';
 import { createDiagnosticRecord, classifyDiagnosticSeverity, summarizeDiagnostics } from './js/diagnostics/diagnosticCore.js';
-import { sanitizeDiagnosticData, makeDiagnosticPhotoPath, buildDiagnosticAttachmentRequests } from './js/diagnostics/diagnosticExport.js';
+import { consentPrompt, authorizedPhotos, sanitizeDiagnosticData, makeDiagnosticPhotoPath, buildDiagnosticAttachmentRequests } from './js/diagnostics/diagnosticExport.js';
 import { createZipBlob } from './js/zip.js';
 import { detectPhotoKairosPlatform, getPlatformPolicy, Platform } from './js/platform/platformContext.js';
 import { createPwaBackNavigation, PWA_BACK_EXIT_DEPTH, PWA_BACK_POOL_DEPTH } from './js/platform/pwaBackNavigation.js';
@@ -106,6 +108,8 @@ const state = {
   gpsReplaceExcludedIds: new Set()
 };
 let homeView = true;
+const proSessions = isAppEditionConfigured() && !isFreeEdition();
+let pendingSession = null;
 let pwaBackNavigation = null;
 const NEW_SESSION_RELOAD_KEY = 'photokairos:activate-photos-after-reload';
 
@@ -464,6 +468,7 @@ function updateChrome() {
   back.textContent = 'Voltar';
 
   $('#reviewContent').hidden = Boolean(state.results);
+  $('#sessionReview').hidden=!proSessions || state.exporting || !!state.results;
   const t4 = $('#t4');
   if (t4) {
     t4.textContent = state.results ? 'Resultado' : state.exporting ? 'Salvando as fotos' : 'Como deseja salvar?';
@@ -472,7 +477,10 @@ function updateChrome() {
   switch (state.step) {
     case 1:
       next.textContent = count ? `Continuar · ${plural(count, 'foto', 'fotos')}` : 'Continuar';
-      next.disabled = !count || state.loading;
+      next.disabled = !count || state.loading || !!pendingSession;
+      $('#sessionSave').disabled=next.disabled;
+      $('#sessionLoad').disabled=state.loading;
+      if(pendingSession) showSessionMatch();
       break;
     case 2:
       next.textContent = 'Configurar salvamento';
@@ -618,6 +626,8 @@ let lastExitBackAt = 0;
 const EXIT_DOUBLE_TAP_MS = 1500;
 
 function handleBackNavigation({ nativeExit = false } = {}) {
+  const privacy = document.querySelector('dialog.diagnostic-consent[open]');
+  if (privacy) { privacy.close('cancel'); return 'handled'; }
   if (processingPhotos()) return 'handled';
 
   if (homeView || state.step === 1) {
@@ -668,7 +678,7 @@ function installBackNavigation() {
     if (typeof appPlugin?.addListener === 'function') {
       Promise.resolve(appPlugin.addListener('backButton', () => {
         const dialog = document.querySelector('dialog[open]');
-        if (dialog && (dialog.classList.contains('reward-dialog') || processingPhotos())) {
+        if (dialog && (dialog.classList.contains('reward-dialog') || dialog.classList.contains('diagnostic-consent') || processingPhotos())) {
           dialog.close('cancel');
           return;
         }
@@ -989,31 +999,35 @@ function buildPhotoKairosDiagnosticPayload(records, attachments = [], attachment
   };
 }
 
+async function askDiagnosticConsent(records, requests) {
+  const dialog = $('#confirmDialog');
+  if (!dialog?.showModal || dialog.open) return 'no-photos';
+  dialog.classList.add('diagnostic-consent');
+  try {
+    const decision = confirmDialog(consentPrompt(records,requests));
+    dialog.querySelector('[value="cancel"]').focus({preventScroll:true});
+    return await decision ? 'attach' : 'no-photos';
+  } finally { dialog.classList.remove('diagnostic-consent'); }
+}
+
 async function exportPhotoKairosDiagnostic() {
   const allRecords = [
     ...(window.__PHOTOKAIROS_GPS_DIAGNOSTICS || []),
     ...(window.__PHOTOKAIROS_THUMB_DIAGNOSTICS || [])
   ];
-  const diagnosticSummary = summarizeDiagnostics(allRecords);
+
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   // Fotos associadas a erros (vermelho) ou avisos (laranja) podem ser anexadas.
   // Uma solicitação por foto distinta; todas as ocorrências ficam relacionadas no manifesto.
   const attachmentRequests = buildDiagnosticAttachmentRequests(allRecords, classifyDiagnosticSeverity);
-  let includeOriginals = false;
-
-  if (attachmentRequests.length) {
-    includeOriginals = window.confirm(
-      `O diagnóstico contém ${allRecords.filter(record => ['error', 'attention'].includes(classifyDiagnosticSeverity(record))).length} ocorrência(s) de erro/aviso em ${attachmentRequests.length} foto(s) distinta(s). Cada foto será anexada uma única vez.\n\n` +
-      'Deseja incluir as fotos originais no arquivo ZIP?\n\n' +
-      'Atenção: as fotos podem conter localização GPS, data, horário e outros metadados pessoais. ' +
-      'Os arquivos originais serão incluídos sem alteração. Compartilhe o ZIP somente se estiver de acordo.'
-    );
-  }
+  const choice = attachmentRequests.length ? await askDiagnosticConsent(allRecords, attachmentRequests) : null;
+  const approved = authorizedPhotos(choice, attachmentRequests);
+  const includeOriginals = approved.length > 0;
 
   const attachmentEntries = [];
   const attachmentManifest = [];
   if (includeOriginals) {
-    for (const request of attachmentRequests) {
+    for (const request of approved) {
       const { itemId, occurrences } = request;
       const item = state.items.find(candidate => candidate.id === itemId);
       let accessError = null;
@@ -1054,7 +1068,7 @@ async function exportPhotoKairosDiagnostic() {
       }
 
       if (attachmentBlob) {
-        const path = makeDiagnosticPhotoPath(attachmentName, itemId);
+        const path = makeDiagnosticPhotoPath(attachmentName, (attachmentEntries.length+1) + '_' + itemId);
         attachmentEntries.push({ path, file: attachmentBlob });
         attachmentManifest.push({
           itemId, occurrences, file: path, size: attachmentBlob.size,
@@ -1074,7 +1088,7 @@ async function exportPhotoKairosDiagnostic() {
   );
   const jsonBlob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
 
-  if (attachmentEntries.length) {
+  {
     try {
       const zip = await createZipBlob([
         { path: 'PhotoKairos_diagnostico.json', file: jsonBlob },
@@ -1099,13 +1113,6 @@ async function exportPhotoKairosDiagnostic() {
     }
   }
 
-  const saved = await downloadDiagnosticBlob(jsonBlob, `PhotoKairos_diagnostico_${timestamp}.json`);
-  if (saved?.cancelled) return;
-  if (includeOriginals) {
-    toast('Não foi possível anexar as imagens. O diagnóstico JSON foi salvo normalmente.', 'warning');
-  } else {
-    toast('Diagnóstico JSON salvo sem anexos de fotos.', 'ok');
-  }
 }
 async function copyThumbDiagnostic() {
   const records = window.__PHOTOKAIROS_THUMB_DIAGNOSTICS || [];
@@ -1549,6 +1556,7 @@ function formatGroupScheduleSummary(group) {
 }
 
 function renderGallery() {
+  showSessionMatch();
   const hasItems = state.items.length > 0;
   const emptyEl = $('#emptyState');
   const listEl = $('#listArea');
@@ -3478,8 +3486,8 @@ async function refreshReviewQuota(count) {
       return;
     }
     box.classList.toggle('short', !status.unlimited && status.remainingPhotos < count);
-    box.textContent = quotaText(status, count);
-    if (account.canEarn && !status.unlimited && status.remainingPhotos < count) {
+    box.textContent = quotaText(status, count) + (status.bonusPhotos > 0 && !status.unlimited ? ' ' + expiryMessage : '');
+    if (account.showsVideo && !status.unlimited && status.remainingPhotos < count) {
       const add = document.createElement('button');
       add.type = 'button';
       add.className = 'btn secondary';
@@ -3758,6 +3766,7 @@ function collectNamingSettings() {
     seqDigits: $('#namingSeqDigits')?.value,
     extCase: $('#namingExtCase')?.value,
     jpegToJpg: $('#namingJpegToJpg')?.checked,
+    onConflict: state.namingSettings.onConflict,
     folders: $('#namingFolders')?.value
   });
   if (namingPresetEl) namingPresetEl.value = state.namingSettings.preset;
@@ -4873,7 +4882,7 @@ function appendIncomplete(card, rows, title, message, allowRetry = false) {
     retry.className = 'btn primary';
     retry.textContent = 'Processar fotos pendentes';
     retry.onclick = resumePending;
-    if (account.canEarn) {
+    if (account.showsVideo) {
       const add = document.createElement('button');
       add.type = 'button';
       add.className = 'btn secondary';
@@ -4885,7 +4894,10 @@ function appendIncomplete(card, rows, title, message, allowRetry = false) {
           const process = await account.earn({ count: rows.length, pending: true });
           if (process && previous === state.results && state.step === 4) await resumePending();
         }
-        finally { add.disabled = retry.disabled = false; }
+        finally {
+          retry.disabled = false;
+          add.disabled = false;
+        }
       };
       actions.append(add);
     }
@@ -5152,6 +5164,7 @@ async function resetSession() {
   const defs = defaultDateParts();
   state.items.forEach(releaseThumbnail);
   state.items = [];
+  pendingSession = null;
   state.groups = [];
   state.entries = [];
   state.preview = [];
@@ -5273,3 +5286,93 @@ const account = mountAccount({
   confirmDialog, toast,
   free: isFreeEdition()
 });
+
+
+// Sessões portáteis. A associação ocorre só após a aquisição normal das fotos.
+
+function showSessionMatch() {
+  const box=$('#sessionMatch');
+  box.hidden=!pendingSession;
+  if (!pendingSession) return;
+  const {items,missing}=restore(pendingSession,state.items);
+  $('#sessionSummary').textContent = 'Selecione novamente as fotos abaixo usando os botões de importação. ' +
+    items.length+' de '+pendingSession.photos.length+' encontradas. Escolha a pasta de destino novamente em Salvar.';
+  const list=$('#sessionMissing');
+  list.replaceChildren();
+  for (const file of missing) {
+    const li=document.createElement('li');
+    li.textContent=file.name+' — '+file.reason;
+    list.append(li);
+  }
+  $('#sessionApply').disabled=!items.length || state.loading;
+}
+async function savePhotoSession() {
+  if (!proSessions || processingPhotos() || !state.items.length || pendingSession) return;
+  try {
+    await account.authorizePro();
+    if (processingPhotos() || !state.items.length || pendingSession) return;
+    collectNamingSettings();
+    syncEntriesWithState();
+    const value=id=>$('#'+id).value;
+    const data=snapshot(state,{mode:state.dateMode,startDate:value('startDate'),startTime:value('startTime'),
+      endDate:value('endDate'),endTime:value('endTime'),intervalMin:selectedInterval()});
+    const file=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+    const result=await downloadDiagnosticBlob(file,'PhotoKairos_sessao_'+Date.now()+'.json');
+    if (!result?.cancelled) toast('Sessão exportada sem as fotos.','success');
+  } catch (error) { toast(error.message,'error'); }
+}
+function installSessions() {
+  if (!proSessions) return;
+  $('#sessionTools').hidden=false;
+  $('#sessionSave').onclick=savePhotoSession;
+  $('#sessionReview').onclick=savePhotoSession;
+  $('#sessionLoad').onclick=()=>{ if(!processingPhotos()) $('#sessionFile').click(); };
+  $('#sessionFile').onchange=async e=>{
+    const file=e.target.files[0];
+    e.target.value='';
+    if (!file || processingPhotos()) return;
+    try {
+      await account.authorizePro();
+      const parsed=readSnapshot(await file.text());
+      if (state.step!==1 || processingPhotos()) return;
+      pendingSession=parsed;
+      state.maxStep=1;
+      showSessionMatch();
+      updateChrome();
+    } catch (error) { toast(error instanceof SyntaxError ? 'Selecione o JSON de sessão do PhotoKairos.' : error.message,'error'); }
+  };
+  $('#sessionCancel').onclick=()=>{pendingSession=null; showSessionMatch(); updateChrome();};
+  $('#sessionApply').onclick=async()=>{
+    if (!pendingSession || processingPhotos()) return;
+    const s=pendingSession;
+    const {missing,...restored}=restore(s,state.items);
+    if (!restored.items.length) return;
+    const extras=state.items.length-restored.items.length;
+    if (!await confirmDialog({title:'Retomar sessão?',text:'Aplicar a ordem e as configurações salvas a '+restored.items.length+
+      ' foto(s)? '+missing.length+' ausente(s). '+extras+' arquivo(s) fora da sessão sairão da fila. Os originais serão mantidos.',
+      okLabel:'Aplicar sessão'})) return;
+    if (pendingSession!==s || processingPhotos()) return;
+    const kept=new Set(restored.items);
+    state.items.filter(item=>!kept.has(item)).forEach(releaseThumbnail);
+    Object.assign(state,restored,{maxStep:1,preview:[],results:null,retryIds:null,retryBaseResults:null});
+    state.items.forEach(item=>{item.selected=false;});
+    destinationHandle=null;
+    $('#chooseDestinationBtn').textContent='Escolher pasta';
+    $('#destinationLabel').textContent='Escolha novamente a pasta de destino.';
+    currentSortValue=$('#sort').value='manual';
+    for(const k of ['startDate','startTime','endDate','endTime']) $('#'+k).value=s.dates[k];
+    $('#interval').value=s.dates.intervalMin;
+    endDateTouched=true;
+    const n=state.namingSettings;
+    for (const k of ['Pattern','SeqStart','SeqDigits','ExtCase','Folders','Preset']) {
+      $('#naming'+k).value=n[k[0].toLowerCase()+k.slice(1)];
+    }
+    $('#namingJpegToJpg').checked=n.jpegToJpg;
+    $('#preserveLastModified').checked=state.preserveLastModified;
+    $('input[name="mode"][value="'+state.mode+'"]').checked=true;
+    pendingSession=null;
+    syncChips(); syncMode(); renderGallery(); goTo(1);
+    toast('Sessão carregada. Confira a fila antes de continuar.','success');
+  };
+}
+installSessions();

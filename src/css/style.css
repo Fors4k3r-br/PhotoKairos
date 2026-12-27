@@ -1152,3 +1152,16 @@ html.capacitor-android .action-inner .btn { min-height: 46px; }
 .review-quota .btn { margin-top: 12px; }
 .reward-dialog #confirmText { white-space: pre-line; }
 .reward-dialog .btn-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+.reward-confirming {
+  position:fixed; z-index:99999; top:50%; left:50%; transform:translate(-50%,-50%);
+  width:max-content; max-width:90vw; padding:1rem; border-radius:1rem;
+  color:white; background:#172033; box-shadow:0 8px 40px #0005;
+}
+.session-buttons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; margin: .75rem 0; }
+.session-buttons .btn { min-width:0; white-space:normal; padding-inline:.5rem; }
+#sessionMissing { max-height:10rem; overflow:auto; overflow-wrap:anywhere; }
+#sessionReview { margin-block: .75rem; width:100%; }
+.diagnostic-consent .btn, #addCredits, .pending-actions button {white-space:normal; height:auto; overflow-wrap:anywhere;}
+.diagnostic-consent form { max-height:80dvh; overflow:auto; }
+.diagnostic-consent form > :last-child {display:grid; gap:.6rem;}

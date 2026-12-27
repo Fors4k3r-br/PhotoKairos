@@ -28,9 +28,9 @@ export async function exchange(idToken) {
     email: user.email, name: user.name || '' };
 }
 
-export async function getStatus(session) {
+export async function getStatus(session,operationId) {
   if (!session?.token || !(session.expires > Date.now())) throw Object.assign(new Error('Sessão expirada'), { status: 401 });
-  const data = await request('/api/status', { headers: { Authorization: 'Bearer ' + session.token } });
+  const data = await request('/api/status' + (operationId ? '?operationId='+encodeURIComponent(operationId) : ''), { headers: { Authorization: 'Bearer ' + session.token } });
   if (!['free', 'pro'].includes(data.edition) || data.unlimited !== (data.edition === 'pro') ||
       (!data.unlimited && ![data.remainingPhotos, data.bonusPhotos, data.dailyLimit].every(n => Number.isSafeInteger(n) && n >= 0))) {
     throw new Error('Saldo inválido');
@@ -63,4 +63,23 @@ export async function claimDemo(session, operationId, quotaDate) {
   });
   if (receipt.demo !== true || receipt.operationId !== operationId || receipt.bonus !== 10)
     throw new Error('Recibo de demonstração inválido');
+}
+
+export async function rewardIntent(session) {
+  const result = await request('/api/reward/intent', {
+    method:'POST', headers:{Authorization:'Bearer '+session.token}
+  });
+  if (!/^[0-9a-f-]{36}$/.test(result.operationId)) throw new Error('Intenção inválida');
+  return result.operationId;
+}
+
+export async function confirmReward(session,id,valid,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))) {
+  for (const delay of [0,1000,1500,2500,4000,6000,8000]) {
+    if (delay) await wait(delay);
+    if (!valid()) throw new Error('Sessão encerrada');
+    const status=await getStatus(session,id);
+    // Um bônus de outra sessão ou a renovação da cota não confirmam este vídeo.
+    if (status.creditedDate) return status;
+  }
+  throw Object.assign(new Error('Confirmação pendente'),{code:'pending'});
 }

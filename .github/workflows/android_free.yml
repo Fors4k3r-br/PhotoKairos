@@ -104,6 +104,7 @@ jobs:
           npm run check
           npm run test:account
           npm run build
+          node scripts/check-free-release.mjs
 
       - name: Configurar identificador Free no Capacitor antes de gerar projeto Android
         run: |

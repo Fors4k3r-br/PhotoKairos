@@ -189,7 +189,7 @@ async function ensureConsentAllowsAds() {
   return consentInfoPromise;
 }
 
-export async function showFreeRewardedAd() {
+export async function showFreeRewardedAd(operationId) {
   if (!isFreeEdition()) {
     return { ok: false, rewarded: false, reason: 'not-free-edition' };
   }
@@ -234,6 +234,7 @@ export async function showFreeRewardedAd() {
     console.info('[PhotoKairos][AdMob] Solicitando carregamento do anúncio.', { stage });
     await AdMob.prepareRewardVideoAd({
       adId,
+      ...(operationId ? {ssv:{customData:operationId}} : {}),
       isTesting: adId === DEFAULT_TEST_REWARDED_UNIT_ID
     });
 

@@ -1,6 +1,17 @@
+import { testSSV } from './test-ssv.mjs';
 // Teste local isolado (Node 22.13+). Sem acesso ao Google ou ao D1 remoto.
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
+// Apenas no carregamento do módulo, em versões do Node que ainda emitem esse aviso.
+const originalWarning = process.emitWarning;
+const { DatabaseSync } = await (async () => {
+  process.emitWarning = function(warning,type,...args) {
+    if ((type === 'ExperimentalWarning' || type?.type === 'ExperimentalWarning' || warning?.name === 'ExperimentalWarning') &&
+        /^SQLite is an experimental feature/.test(warning?.message ?? warning)) return;
+    return originalWarning.call(process,warning,type,...args);
+  };
+  try { return await import('node:sqlite'); }
+  finally { process.emitWarning = originalWarning; }
+})();
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, sign, randomBytes } from 'node:crypto';
 import worker from '../worker/src/index.js';
@@ -8,7 +19,7 @@ import { exportQuota, syncQuota } from '../src/js/account/quota.js';
 import { exchange, getStatus, usage } from '../src/js/account/api.js';
 
 const db = new DatabaseSync(':memory:');
-for (const file of ['0001_initial.sql','0002_google_auth_and_events.sql']) {
+for (const file of ['0001_initial.sql','0002_google_auth_and_events.sql','0003_reward_intents.sql']) {
   db.exec(readFileSync(new URL('../worker/migrations/' + file, import.meta.url), 'utf8'));
 }
 const env = {
@@ -146,6 +157,7 @@ try {
   assert.equal((await getStatus(other)).rewardCount,before.rewardCount+2);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_events WHERE source='demo'").get().n,2);
   console.log('OK: isolamento das sessões, conta autorizada, data, plano, repetição e bônus fixo.');
+  await testSSV({db,env,call,worker,session});
 } finally {
   globalThis.fetch = original;
   db.close();

@@ -17,7 +17,7 @@ assert.match(app, /Relatório sem coordenadas GPS/, 'O relatório deve declarar 
 assert.doesNotMatch(app, /latitude:\s*item\.gpsInfo\.lat|longitude:\s*item\.gpsInfo\.lon/, 'Não pode exportar coordenadas GPS.');
 assert.match(html, /exportPhotoKairosDiagnosticBtn/, 'A interface deve oferecer exportação do diagnóstico.');
 assert.match(html, /não inclui coordenadas GPS[\s\S]*autorizar a inclusão das fotos originais no ZIP[\s\S]*metadados pessoais/i, 'A interface deve informar os limites de privacidade e pedir autorização antes dos anexos.');
-assert.match(app, /window\.confirm\([\s\S]*incluir as fotos originais no arquivo ZIP/i, 'A inclusão de fotos originais deve depender de consentimento explícito.');
+assert.match(app, /askDiagnosticConsent\(allRecords, attachmentRequests\)[\s\S]*authorizedPhotos\(choice, attachmentRequests\)/i, 'A inclusão de fotos originais deve depender de consentimento explícito.');
 assert.match(app, /buildDiagnosticAttachmentRequests\(allRecords, classifyDiagnosticSeverity\)/, 'Fotos ligadas a erros/avisos devem poder ser anexadas.');
 assert.match(app, /Não foi possível anexar as imagens[\s\S]*JSON foi salvo normalmente/, 'Falha nos anexos deve preservar a exportação JSON.');
 assert.match(app, /PhotoKairos_diagnostico\.json/, 'O ZIP deve conter o JSON do diagnóstico.');

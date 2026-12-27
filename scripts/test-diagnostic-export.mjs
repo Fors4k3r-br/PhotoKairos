@@ -44,3 +44,18 @@ const archiveText = new TextDecoder().decode(archiveBytes);
 assert.match(archiveText, /PhotoKairos_diagnostico\.json/);
 assert.match(archiveText, /fotos_originais\/id-123_teste\.jpg/);
 console.log('OK: geração de ZIP com JSON e arquivo original, preservando o conteúdo binário.');
+
+const {consentPrompt,authorizedPhotos}=await import('../src/js/diagnostics/diagnosticExport.js');
+const events=[{itemId:'x',stage:'write-failed'},{itemId:'x',gpsStatus:'redacted'}];
+const requests=buildDiagnosticAttachmentRequests(events,classifyDiagnosticSeverity);
+assert.match(consentPrompt(events,requests).text,/2 erro.*1 foto.*[\s\S]*relacionado à localização/);
+assert.doesNotMatch(consentPrompt(events,buildDiagnosticAttachmentRequests(events.slice(0,1),classifyDiagnosticSeverity)).text,/relacionado à localização/);
+assert.match(consentPrompt([events[0],{stage:'gps-read-error'}],requests).text,/relacionado à localização/);
+for(const choice of ['attach','no-photos','cancel',null]) {
+  const selected=authorizedPhotos(choice,requests);
+  const zip=await createZipBlob([{path:'diagnostico.json',file:new Blob(['{}'])},
+    ...selected.map(r=>({path:makeDiagnosticPhotoPath('foto.jpg',r.itemId),file:new Blob(['original intacto'])}))]);
+  const bytes=await zip.text();
+  assert.match(bytes,/diagnostico.json/);
+  assert.equal(bytes.split('original intacto').length-1,choice==='attach'?1:0);
+}

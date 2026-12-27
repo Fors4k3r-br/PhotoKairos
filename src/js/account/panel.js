@@ -1,8 +1,8 @@
 import { accountStore, demo } from './environment.js';
 import { exportQuota, syncQuota } from './quota.js';
-import { rewardSequence } from './rewardSequence.js';
-import { showFreeRewardedAd, FREE_REWARD_BONUS_PHOTOS, hasRequiredPrivacyOptions, showAdMobPrivacyOptions } from '../platform/admobFree.js';
-import { exchange, getStatus, claimDemo } from './api.js';
+import { rewardSequence, expiryMessage } from './rewardSequence.js';
+import { getRewardedAdUnitId, showFreeRewardedAd, FREE_REWARD_BONUS_PHOTOS, hasRequiredPrivacyOptions, showAdMobPrivacyOptions } from '../platform/admobFree.js';
+import { rewardIntent, confirmReward, exchange, getStatus, claimDemo } from './api.js';
 import { saveSession, readSession, clearSession } from './storage.js';
 import { showGoogleButton, signInAndroid, signOutAndroid } from './google.js';
 
@@ -27,6 +27,7 @@ function showBalance(node, result) {
   add('Saldo disponível', result.remainingPhotos + ' de ' + result.dailyLimit + ' fotos');
   add('Renovação', 'À meia-noite (Brasília)');
   node.append(details);
+  if (result.bonusPhotos > 0) node.append(expiryMessage);
 }
 
 export function mountAccount({ android, free, confirmDialog, toast }) {
@@ -38,9 +39,12 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(accountStore) : null;
   let session = null, busy = false, transient = false, generation = 0, timer, lastSync = 0;
 
-  const enabled = demo && android && free;
+  const enabled = android && free;
+  function observeStatus(result) {
+    eligible = !result.unlimited && (demo || (!!result.rewardUnit && result.rewardUnit === getRewardedAdUnitId()));
+  }
   const add = el('addCredits'), privacy = el('adPrivacy');
-  el('demoLabel').hidden = !enabled;
+  el('demoLabel').hidden = !enabled || !demo;
   let eligible = false, playing = false;
   privacy.onclick = async () => {
     try { await showAdMobPrivacyOptions(); }
@@ -49,7 +53,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   };
   add.onclick = () => earn();
   async function earn({ count = 0, pending = false } = {}) {
-    if (!enabled || playing || !session) return false;
+    if (!enabled || playing || !session || !eligible) return false;
     playing = true;
     const current = session;
     const valid = () => current === session && current.expires > Date.now();
@@ -59,19 +63,37 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
         count, pending, bonus: FREE_REWARD_BONUS_PHOTOS, valid,
         ask: options => confirmDialog({ ...options, reward: true }),
         watch: showFreeRewardedAd, notify: toast,
-        claim: (id, date) => claimDemo(current, id, date),
+        begin: demo ? null : () => rewardIntent(current),
+        claim: async (id, date) => {
+          if (demo) return claimDemo(current,id,date);
+          render('Confirmando sua recompensa…');
+          const notice=document.createElement('div');
+          notice.className='reward-confirming';
+          notice.setAttribute('role','status');
+          notice.textContent='Confirmando sua recompensa…';
+          document.body.append(notice);
+          try {
+            const receipt=await confirmReward(current,id,valid);
+            if (valid()) {
+              observeStatus(receipt);
+              showBalance(balance,receipt);
+            }
+            return receipt;
+          } finally { notice.remove(); }
+        },
         status: async () => {
           const result = await syncQuota(current);
           if (valid()) {
-            eligible = !result.unlimited;
+            observeStatus(result);
             lastSync = Date.now();
             showBalance(balance, result);
           }
           return result;
         }
       });
-    } catch {
-      if (valid()) toast('Confira o saldo em Minha conta. Não foi possível confirmar os créditos.', 'warn');
+    } catch (error) {
+      if (valid()) toast(
+        'Não foi possível confirmar a recompensa. Atualize o saldo em Minha conta antes de assistir novamente.', 'warn', 5500);
       return false;
     } finally {
       playing = false;
@@ -82,7 +104,8 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   function render(note = '') {
     if (!session) eligible = false;
     add.hidden = !enabled || !session || !eligible;
-    add.disabled = logout.disabled = privacy.disabled = playing;
+    add.disabled = playing;
+    logout.disabled = privacy.disabled = playing;
     privacy.hidden = !enabled || !hasRequiredPrivacyOptions();
     profile.textContent = session ? [session.name, session.email].filter(Boolean).join(' · ') : 'Entre para consultar sua licença e seus créditos em outros dispositivos.';
     message.textContent = [note, transient && session ? 'Sessão temporária. Ao fechar ou recarregar, entre novamente.' : ''].filter(Boolean).join(' ');
@@ -142,7 +165,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       const result = await (android && free ? syncQuota(session) : getStatus(session));
       if (run !== generation) return;
       lastSync = Date.now();
-      eligible = !result.unlimited;
+      observeStatus(result);
       showBalance(balance, result);
       busy = false;
       render();
@@ -235,6 +258,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   const ready = restore();
   return {
     sync, earn,
+    get showsVideo() { return enabled && !!session && eligible; },
     get canEarn() { return enabled && !!session && eligible; },
     get playing() { return playing; },
     async preview() {
@@ -242,12 +266,12 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       const current = session;
       if (!current) return null;
       const result = await getStatus(current);
-      if (current === session) eligible = !result.unlimited;
+      if (current === session) observeStatus(result);
       return current === session ? result : null;
     },
     async authorizePro() {
       await ready;
-      if (!session) throw new Error('Entre com sua conta Pro em Início → Minha conta para exportar.');
+      if (!session) throw new Error('Entre com sua conta Pro em Início → Minha conta.');
       const run = generation;
       const current = session;
       let status;
@@ -265,7 +289,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       }
       showBalance(balance, status);
       if (status.edition !== 'pro' || status.unlimited !== true) {
-        throw new Error('Conta Free. Use o APK Free ou entre com uma conta Pro para exportar.');
+        throw new Error('Esta ação exige uma conta Pro. Para exportar com créditos, use o APK Free.');
       }
     },
     async authorize() {
@@ -276,7 +300,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       try {
         const status = await syncQuota(current);
         if (run !== generation) throw new Error();
-        eligible = !status.unlimited;
+        observeStatus(status);
         return exportQuota(current, status, () => run === generation && session === current);
       } catch (error) {
         if (error.status === 401 && run === generation) {

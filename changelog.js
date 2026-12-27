@@ -1,7 +1,24 @@
-export const APP_VERSION = '0.7.10';
-export const APP_BUILD = 110;
+export const APP_VERSION = '0.7.12';
+export const APP_BUILD = 112;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.12', build: 112, date: '2026-12-27',
+    changes: [
+      'Salvar e carregar sessões de fotos são recursos exclusivos da edição Pro com licença ativa.',
+      'Após dez vídeos, a edição Free avisa que os créditos expiram à meia-noite de Brasília e permite assistir a mais vídeos com recompensa.'
+    ]
+  },
+  {
+    version: '0.7.11', build: 111, date: '2026-12-27',
+    changes: [
+      'O Android Free confirma vídeos pelo servidor do AdMob, com até dez recompensas diárias e aviso de expiração dos créditos.',
+      'O diálogo de vídeo explica a recompensa e a renovação da cota.',
+      'O diagnóstico em ZIP pede autorização antes de anexar originais e sinaliza problemas de localização.',
+      'A edição Free permite salvar e recuperar sessões ao selecionar novamente as fotos.',
+      'O build Free verifica o isolamento da demonstração. A verificação inclui testes de conta e o exemplo do Worker usa um identificador de banco genérico.'
+    ]
+  },
   {
     version: '0.7.10', build: 110, date: '2026-12-27',
     changes: [

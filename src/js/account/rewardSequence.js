@@ -3,7 +3,9 @@ export function adsNeeded(count, available, bonus) {
   return Math.ceil(Math.max(0, count - available) / bonus);
 }
 
-export async function rewardSequence({ count = 0, pending = false, bonus, status, valid, ask, watch, claim, notify }) {
+export const expiryMessage = 'Os créditos não utilizados expiram à meia-noite (horário de Brasília) e não são cumulativos de um dia para o outro.';
+
+export async function rewardSequence({ begin,  count = 0, pending = false, bonus, status, valid, ask, watch, claim, notify }) {
   let completed = 0;
   const photos = count === 1 ? '1 foto' : count + ' fotos';
   const target = photos + (pending ? (count === 1 ? ' pendente' : ' pendentes') : ' no lote');
@@ -23,34 +25,38 @@ export async function rewardSequence({ count = 0, pending = false, bonus, status
       });
       return process && valid();
     }
-    const summary = target + ' · Saldo de ' + credits(balance);
     const amount = left === 1 ? '1 anúncio' : left + ' anúncios';
-    const prompt = completed ? {
-      title: 'Recompensa recebida!',
-      text: '+' + credits(bonus) + ' · Anúncio ' + completed + ' de ' + (completed + left) +
-        '\n\n' + summary + '.\n' + (left === 1 ? 'Falta ' : 'Faltam ') + amount + ' para concluir o lote.',
-      okLabel: 'Próximo anúncio'
-    } : {
-      title: count && !balance ? 'Saldo diário esgotado' : 'Adicionar créditos',
-      text: (count ? summary + '.\nPara concluir, assista a ' + amount + ' e ganhe ' + credits(left * bonus) + '.\n\n' : '') +
-        'Cada anúncio de teste concluído libera ' + credits(bonus) + ' até a meia-noite de Brasília.',
-      okLabel: 'Assistir ao anúncio'
+    const warning = current.rewardCount >= (current.rewardWarningAt ?? current.rewardDailyCap);
+    const summary = count ? '\n\n' + target + ' · Saldo de ' + credits(balance) +
+      '. Para concluir o lote, ' + (left === 1 ? 'falta ' : 'faltam ') + amount + '.' : '';
+    const receiptText = completed ? 'Anúncio ' + completed + ' de ' + (completed + left) + '.\n\n' : '';
+    const prompt = {
+      title: warning ? 'Seus créditos expiram hoje' : completed ? 'Recompensa recebida!' : 'Ganhar mais 10 fotos hoje',
+      text: receiptText + (warning ? expiryMessage + '\n\nDeseja assistir a mais um vídeo para ganhar +' + bonus + ' fotos hoje?' :
+        'Assista a um vídeo curto até o final para liberar +' + bonus + ' fotos na sua cota de hoje. ' + expiryMessage) + summary,
+      okLabel: completed ? 'Próximo anúncio' : 'Assistir ao anúncio', cancelLabel: 'Agora não'
     };
     if (!await ask(prompt) || !valid()) return false;
-    const id = crypto.randomUUID();
-    const result = await watch();
+    const id = begin ? await begin() : crypto.randomUUID();
+    if (!valid()) return false;
+    if (!valid()) return false;
+    const result = await watch(begin ? id : undefined);
     if (!valid()) return false;
     if (!result.rewarded) {
-      notify(result.diagnostic?.stage === 'reward-validation' ? 'Vídeo encerrado sem recompensa.' :
+      notify(result.diagnostic?.stage === 'reward-validation' ? 'Vídeo encerrado antes do fim. Nenhuma recompensa foi creditada.' :
         'Anúncio indisponível. Verifique a conexão e tente novamente.', 'warn');
       return false;
     }
-    await claim(id, current.quotaDate);
+    const receipt = await claim(id, current.quotaDate);
+    if (receipt?.creditedDate && receipt.creditedDate !== receipt.quotaDate) {
+      notify('O vídeo foi creditado no dia anterior e os créditos já expiraram.', 'warn');
+      return false;
+    }
     if (!valid()) return false;
     completed++;
     if (!count) {
       await status();
-      if (valid()) notify(credits(bonus) + ' adicionados ao saldo de teste.', 'success', 2600);
+      if (valid()) notify(credits(bonus) + (begin ? ' confirmados pelo servidor.' : ' adicionados ao saldo de teste.'), 'success', 2600);
       return false;
     }
   }
