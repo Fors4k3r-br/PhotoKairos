@@ -1145,13 +1145,11 @@ html.capacitor-android .action-inner .btn { min-height: 46px; }
 .incomplete-group summary { padding: 10px 0 0; cursor: pointer; }
 .incomplete-group .result-list { margin-top: 8px; color: var(--text); }
 .pending-actions { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; gap: 12px; }
-.pending-actions .btn, .review-quota .btn, .reward-dialog .btn {
+.pending-actions .btn, .review-quota .btn{
   width: 100%; min-width: 0; height: auto; min-height: 48px; margin: 0;
   white-space: normal; font-size: 1rem; border-radius: 12px;
 }
 .review-quota .btn { margin-top: 12px; }
-.reward-dialog #confirmText { white-space: pre-line; }
-.reward-dialog .btn-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
 .reward-confirming {
   position:fixed; z-index:99999; top:50%; left:50%; transform:translate(-50%,-50%);
@@ -1160,8 +1158,67 @@ html.capacitor-android .action-inner .btn { min-height: 46px; }
 }
 .session-buttons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; margin: .75rem 0; }
 .session-buttons .btn { min-width:0; white-space:normal; padding-inline:.5rem; }
-#sessionMissing { max-height:10rem; overflow:auto; overflow-wrap:anywhere; }
-#sessionReview { margin-block: .75rem; width:100%; }
-.diagnostic-consent .btn, #addCredits, .pending-actions button {white-space:normal; height:auto; overflow-wrap:anywhere;}
-.diagnostic-consent form { max-height:80dvh; overflow:auto; }
-.diagnostic-consent form > :last-child {display:grid; gap:.6rem;}
+.step > .save-project, #sessionReview { margin-block:.75rem; width:100%; }
+#addCredits, .pending-actions button {white-space:normal; height:auto; overflow-wrap:anywhere;}
+
+/* Mensagens. O título e as ações permanecem visíveis durante a leitura. */
+.dialog, .message-note { --accent:var(--primary); --tint:var(--primary-weak); }
+:is(.dialog,.message-note)[data-tone="success"] { --accent:var(--ok); --tint:var(--ok-weak); }
+:is(.dialog,.message-note)[data-tone="warning"] { --accent:var(--warn-text); --tint:var(--warn-bg); }
+:is(.dialog,.message-note)[data-tone="error"] { --accent:var(--danger); --tint:var(--danger-weak); }
+:is(.dialog,.message-note)[data-tone="privacy"] { --accent:#8e3907; --tint:#fff0df; }
+[data-theme="dark"] :is(.dialog,.message-note)[data-tone="privacy"] { --accent:#ffd1a1; --tint:#402a1d; }
+.dialog {
+  --inset:clamp(14px,4vw,24px);
+  width:min(92vw,540px); max-width:92vw; max-height:92vh; max-height:92dvh;
+  overflow:hidden; padding:0; overflow-wrap:anywhere;
+}
+.dialog > form { display:flex; flex-direction:column; max-height:92vh; max-height:92dvh; }
+.dialog h3 {
+  display:flex; align-items:center; gap:.65rem; flex:none; margin:0;
+  padding:var(--inset); line-height:1.28; font-weight:700;
+}
+.dialog[data-tone] h3::before {
+  content:"i"; flex:none; display:grid; place-items:center; width:1.55em; height:1.55em;
+  color:var(--accent); background:var(--tint); border-radius:50%; font-weight:800;
+}
+.dialog:is([data-tone="error"],[data-tone="warning"],[data-tone="privacy"]) h3::before { content:"!"; }
+.dialog[data-tone="success"] h3::before { content:"✓"; }
+.dialog-body { overflow:auto; min-height:0; padding:0 var(--inset) .25rem; overscroll-behavior:contain; line-height:1.5; }
+.dialog-body p, .message-body p, .message-note p { margin:0; }
+.dialog-body > p + p, .message-body > p + p { margin-top:.75rem; }
+.message-body { color:var(--muted); }
+.message-body > p strong { color:var(--text); }
+.message-note {
+  display:block; text-align:left; line-height:1.45; color:var(--accent); background:var(--tint);
+  padding:.8rem .9rem; margin-top:.9rem; border-radius:12px; font-size:.94rem;
+}
+.message-note > strong { display:block; margin-bottom:.25rem; }
+.dialog .dialog-actions, #gpsReplaceDialog .dialog-actions {
+  flex:none; display:flex; flex-flow:row wrap; justify-content:flex-end; align-items:stretch;
+  padding:0; gap:10px; margin:var(--inset);
+}
+.dialog .dialog-actions .btn, #gpsReplaceDialog .dialog-actions .btn {
+  min-width:0; width:auto; max-width:100%; height:auto; min-height:44px; margin:0;
+  flex:none; white-space:normal; overflow-wrap:anywhere; padding:.65rem .9rem; line-height:1.3;
+}
+.mobile-messages .dialog .dialog-actions, .mobile-messages #gpsReplaceDialog .dialog-actions {
+  display:grid; grid-template-columns:repeat(var(--action-count,1),minmax(0,1fr)); grid-auto-rows:1fr;
+}
+.mobile-messages .dialog .dialog-actions .btn, .mobile-messages #gpsReplaceDialog .dialog-actions .btn {
+  width:100%; min-height:46px; font-size:1rem; padding-inline:.75rem;
+}
+.dialog .dialog-actions.measure-buttons .btn {
+  width:max-content!important; max-width:none!important; white-space:nowrap!important;
+}
+@media(max-height:480px) {
+  .dialog { --inset:10px; }
+  .dialog .dialog-actions { gap:6px; }
+  .dialog .dialog-actions .btn { min-height:36px!important; padding-block:.35rem; }
+}
+.dialog-body ul { padding-inline-start:1.35rem; margin-block:.7rem; }
+.dialog-body li + li { margin-top:.4rem; }
+.dialog-body .message-note + p, .dialog-body > details { margin-top:.85rem; }
+.where p, .review-quota p { margin:0; }
+.where p + p { margin-top:.6rem; }
+.dialog h3 { max-height:30dvh; overflow:auto; }

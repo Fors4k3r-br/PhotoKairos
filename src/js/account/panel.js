@@ -1,3 +1,4 @@
+import { messageBody } from '../messages.js';
 import { accountStore, demo } from './environment.js';
 import { exportQuota, syncQuota } from './quota.js';
 import { rewardSequence, expiryMessage } from './rewardSequence.js';
@@ -27,7 +28,11 @@ function showBalance(node, result) {
   add('Saldo disponível', result.remainingPhotos + ' de ' + result.dailyLimit + ' fotos');
   add('Renovação', 'À meia-noite (Brasília)');
   node.append(details);
-  if (result.bonusPhotos > 0) node.append(expiryMessage);
+  if (result.bonusPhotos > 0) {
+    const notice=document.createElement('div');
+    messageBody(notice,'',[{tone:'warning',title:'Validade dos créditos',text:expiryMessage}]);
+    node.append(notice);
+  }
 }
 
 export function mountAccount({ android, free, confirmDialog, toast }) {

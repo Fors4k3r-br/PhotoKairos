@@ -1,5 +1,5 @@
 // ZIP clássico sem compressão: mantém os bytes originais e os caminhos relativos.
-async function crc32Blob(blob) {
+export async function crc32Blob(blob) {
   let crc = -1;
   const update = bytes => {
     for (const byte of bytes) {
@@ -20,7 +20,7 @@ async function crc32Blob(blob) {
   return (crc ^ -1) >>> 0;
 }
 
-export async function createZipBlob(entries) {
+export async function createZipBlob(entries, progress) {
   if (!Array.isArray(entries) || entries.length > 65535) {
     throw new Error('O ZIP não pode conter mais de 65.535 arquivos.');
   }
@@ -31,7 +31,8 @@ export async function createZipBlob(entries) {
   const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
   const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
 
-  for (const entry of entries) {
+  for (const [index,entry] of entries.entries()) {
+    if (progress && index) progress(index-1,entries.length-1,entry.path,true);
     const path = String(entry.path || '').replaceAll('\\', '/').replace(/^\/+/, '');
     if (!path || path.split('/').some(part => part === '..')) throw new Error('Caminho inválido no arquivo ZIP.');
     const name = new TextEncoder().encode(path);

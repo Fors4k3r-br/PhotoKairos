@@ -48,9 +48,6 @@ console.log('OK: geração de ZIP com JSON e arquivo original, preservando o con
 const {consentPrompt,authorizedPhotos}=await import('../src/js/diagnostics/diagnosticExport.js');
 const events=[{itemId:'x',stage:'write-failed'},{itemId:'x',gpsStatus:'redacted'}];
 const requests=buildDiagnosticAttachmentRequests(events,classifyDiagnosticSeverity);
-assert.match(consentPrompt(events,requests).text,/2 erro.*1 foto.*[\s\S]*relacionado à localização/);
-assert.doesNotMatch(consentPrompt(events,buildDiagnosticAttachmentRequests(events.slice(0,1),classifyDiagnosticSeverity)).text,/relacionado à localização/);
-assert.match(consentPrompt([events[0],{stage:'gps-read-error'}],requests).text,/relacionado à localização/);
 for(const choice of ['attach','no-photos','cancel',null]) {
   const selected=authorizedPhotos(choice,requests);
   const zip=await createZipBlob([{path:'diagnostico.json',file:new Blob(['{}'])},
@@ -59,3 +56,16 @@ for(const choice of ['attach','no-photos','cancel',null]) {
   assert.match(bytes,/diagnostico.json/);
   assert.equal(bytes.split('original intacto').length-1,choice==='attach'?1:0);
 }
+const prompt=consentPrompt(events,requests);
+assert.match(prompt.text,/2 ocorrências em 1 foto\./);
+assert.deepEqual(prompt.callouts.map(c=>c.tone),['privacy','info']);
+const one=consentPrompt(events,buildDiagnosticAttachmentRequests(events.slice(0,1),classifyDiagnosticSeverity));
+assert.match(one.text,/1 ocorrência em 1 foto\./);
+assert.deepEqual(one.callouts.map(c=>c.tone),['privacy']);
+assert.match(consentPrompt([events[0],{stage:'gps-read-error'}],requests).callouts[1].title,/localização/);
+import {fitsButtons} from '../src/js/messages.js';
+assert.equal(fitsButtons(300,[75,145],10),true);
+assert.equal(fitsButtons(299,[75,145],10),false);
+assert.equal(fitsButtons(300,[100,110,85],10),false);
+assert.equal(fitsButtons(300,[350],10),true);
+console.log('OK diálogo de diagnóstico, aviso de GPS e disposição dos botões');

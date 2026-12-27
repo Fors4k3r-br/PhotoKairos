@@ -51,7 +51,8 @@ for(const rewardCount of [9,10,11]) {
   assert.equal(accepted.watches,1);
   assert.equal(accepted.available,11);
   assert.equal(accepted.prompts[0].title.includes('expiram'),rewardCount>=10);
-  assert.match(accepted.prompts[0].text,/não são cumulativos/);
+  assert.match(accepted.prompts[0].callouts[0].text,/não são cumulativos/);
+  assert.equal(accepted.prompts[0].tone,rewardCount>=10?'warning':'info');
   assert.equal((await simulate(0,1,[false],{status})).watches,0);
 }
 const steps=[];

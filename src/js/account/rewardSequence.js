@@ -17,7 +17,7 @@ export async function rewardSequence({ begin,  count = 0, pending = false, bonus
     const left = adsNeeded(count, balance, bonus);
     if (count && !left) {
       const process = await ask({
-        title: 'Créditos suficientes!',
+        title: 'Créditos suficientes!', tone:'success',
         text: (completed ? 'Recompensa recebida.\n\n' : '') +
           'Você tem ' + credits(balance) + ' para ' + target + '.\nSaldo previsto após salvar tudo: ' + credits(balance - count) + '.',
         okLabel: pending ? 'Processar fotos pendentes' : 'Processar lote',
@@ -32,8 +32,10 @@ export async function rewardSequence({ begin,  count = 0, pending = false, bonus
     const receiptText = completed ? 'Anúncio ' + completed + ' de ' + (completed + left) + '.\n\n' : '';
     const prompt = {
       title: warning ? 'Seus créditos expiram hoje' : completed ? 'Recompensa recebida!' : 'Ganhar mais 10 fotos hoje',
-      text: receiptText + (warning ? expiryMessage + '\n\nDeseja assistir a mais um vídeo para ganhar +' + bonus + ' fotos hoje?' :
-        'Assista a um vídeo curto até o final para liberar +' + bonus + ' fotos na sua cota de hoje. ' + expiryMessage) + summary,
+      tone: warning ? 'warning' : completed ? 'success' : 'info',
+      text: receiptText + (warning ? 'Deseja assistir a mais um vídeo para ganhar +' + bonus + ' fotos hoje?' :
+        'Assista a um vídeo curto até o final para liberar +' + bonus + ' fotos na sua cota de hoje.') + summary,
+      callouts:[{tone:'warning',title:'Validade dos créditos',text:expiryMessage}],
       okLabel: completed ? 'Próximo anúncio' : 'Assistir ao anúncio', cancelLabel: 'Agora não'
     };
     if (!await ask(prompt) || !valid()) return false;

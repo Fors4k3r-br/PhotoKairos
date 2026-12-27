@@ -1,4 +1,6 @@
-import { snapshot, readSnapshot, restore } from './js/photoSession.js';
+import { messageBody, emphasize, installMessageLayout, layoutActions } from './js/messages.js';
+import {packSession,unpackSession} from './js/sessionZip.js';
+import { snapshot } from './js/photoSession.js';
 import { outcome, classifyResults, outcomeLabel, resultDiagnostic, retryLabel, quotaText } from './js/exportResults.js';
 import { mountAccount } from './js/account/panel.js';
 import { APP_VERSION } from '../changelog.js';
@@ -109,7 +111,7 @@ const state = {
 };
 let homeView = true;
 const proSessions = isAppEditionConfigured() && !isFreeEdition();
-let pendingSession = null;
+let sessionBusy = false;
 let pwaBackNavigation = null;
 const NEW_SESSION_RELOAD_KEY = 'photokairos:activate-photos-after-reload';
 
@@ -223,12 +225,14 @@ onEvent(document, 'click', e => {
   if (msg) toast(msg, 'info');
 }, true);
 
+installMessageLayout(isAndroid || /iPhone|iPad|iPod/i.test(navigator.userAgent));
 let activeConfirmResolver = null;
 
-function confirmDialog({ title, text, okLabel, informational = false, reward = false, cancelLabel = "Cancelar" }) {
+function confirmDialog({ title, text, okLabel, callouts = [], tone, destructive = false, informational = false, reward = false, cancelLabel = "Cancelar" }) {
   return new Promise(resolve => {
     const dialog = $('#confirmDialog');
     if (!dialog || typeof dialog.showModal !== 'function') {
+      text=[text,...callouts.map(c=>c.title+'\n'+c.text)].join('\n\n');
       if (informational) {
         window.alert(title + '\n\n' + text);
         resolve(true);
@@ -245,15 +249,16 @@ function confirmDialog({ title, text, okLabel, informational = false, reward = f
     const textEl = $('#confirmText');
     const okEl = $('#confirmOk');
     if (titleEl) titleEl.textContent = title;
-    if (textEl) textEl.textContent = text;
+    dialog.dataset.tone=tone || (destructive?'warning':'info');
+    if (textEl) messageBody(textEl,text,callouts);
     const cancel = dialog.querySelector('[value="cancel"]');
     cancel.hidden = informational;
     cancel.textContent = cancelLabel;
     dialog.classList.toggle('reward-dialog', reward);
     if (okEl) {
       okEl.textContent = okLabel;
-      okEl.classList.toggle('danger', !informational && !reward);
-      okEl.classList.toggle('primary', informational || reward);
+      okEl.classList.toggle('danger', destructive);
+      okEl.classList.toggle('primary', !destructive);
     }
     dialog.returnValue = 'cancel';
     activeConfirmResolver = accepted => {
@@ -265,6 +270,7 @@ function confirmDialog({ title, text, okLabel, informational = false, reward = f
     };
     dialog.addEventListener('close', onClose, { once: true });
     dialog.showModal();
+    layoutActions(dialog.querySelector('.dialog-actions'));
   });
 }
 
@@ -279,10 +285,11 @@ function chooseGpsReplacement(items, otherCount) {
     const details = $('#gpsReplaceDetails');
     const names = $('#gpsReplaceNames');
     if (title) title.textContent = `${count} ${count === 1 ? 'foto perderia' : 'fotos perderiam'} a localização`;
-    if (text) text.textContent = 'A leitura encontrou dados GPS zerados ou incompletos nestas fotos, mas não é possível determinar se isso ocorreu no arquivo original ou durante o acesso. Substituir pode manter essa ausência de localização no original e não poderá ser desfeito.';
+    if (text) messageBody(text,'Os dados de GPS chegaram zerados ou incompletos. Não foi possível identificar quando isso ocorreu.',
+      [{tone:'warning',title:'Risco de perda de localização',text:'Se você substituir essas fotos, os originais poderão ficar sem localização. Essa alteração não poderá ser desfeita.'}]);
     if (middle) {
       middle.hidden = otherCount <= 0;
-      middle.textContent = `Substituir só as outras ${otherCount}`;
+      middle.textContent = `${otherCount===1?'Substituir só a outra foto':'Substituir só as outras '+otherCount}`;
     }
     if (names) {
       names.replaceChildren();
@@ -293,6 +300,7 @@ function chooseGpsReplacement(items, otherCount) {
     const onClose = () => resolve(dialog.returnValue || 'cancel');
     dialog.addEventListener('close', onClose, { once: true });
     dialog.showModal();
+    layoutActions(dialog.querySelector('.dialog-actions'));
   });
 }
 
@@ -319,7 +327,7 @@ function makeProgress(root) {
       const value = fraction >= 1 ? 100 : Math.min(99, Math.max(0, Math.round(fraction * 100)));
       root.hidden = false;
       label.textContent = total ? `Foto ${index} de ${total}` :
-        preparing ? 'Preparando fotos' : root.id === 'saveProgress' ? 'Processamento' : 'Carregamento';
+        sessionBusy ? 'Sessão Pro' : preparing ? 'Preparando fotos' : root.id === 'saveProgress' ? 'Processamento' : 'Carregamento';
       pct.textContent = preparing ? '' : `${value}%`;
       if (preparing) track.removeAttribute('aria-valuenow');
       else track.setAttribute('aria-valuenow', String(value));
@@ -355,7 +363,7 @@ const loadProgress = makeProgress($('#loadProgress'));
 const saveProgress = makeProgress($('#saveProgress'));
 let preparingExport = false;
 function processingPhotos() {
-  return state.loading || state.exporting || preparingExport || loadProgress.active || saveProgress.active;
+  return sessionBusy || state.loading || state.exporting || preparingExport || loadProgress.active || saveProgress.active;
 }
 
 
@@ -365,7 +373,7 @@ const cancelLoadBtn = $('#cancelLoadBtn');
 async function requestCancelLoad() {
   if (!state.loading || loadCancelRequested) return;
   const ok = await confirmDialog({
-    title: 'Cancelar carregamento?',
+    destructive: true, title: 'Cancelar carregamento?',
     text: 'As fotos já carregadas permanecem na lista e as restantes não serão processadas.',
     okLabel: 'Sim, cancelar'
   });
@@ -387,7 +395,7 @@ const cancelSaveBtn = $('#cancelSaveBtn');
 async function requestCancelExport() {
   if (!state.exporting || exportCancelRequested) return;
   const ok = await confirmDialog({
-    title: 'Cancelar salvamento?',
+    destructive: true, title: 'Cancelar salvamento?',
     text: 'As fotos já concluídas permanecem salvas e as próximas da fila não serão processadas.',
     okLabel: 'Sim, cancelar'
   });
@@ -477,10 +485,10 @@ function updateChrome() {
   switch (state.step) {
     case 1:
       next.textContent = count ? `Continuar · ${plural(count, 'foto', 'fotos')}` : 'Continuar';
-      next.disabled = !count || state.loading || !!pendingSession;
+      next.disabled = !count || state.loading;
       $('#sessionSave').disabled=next.disabled;
       $('#sessionLoad').disabled=state.loading;
-      if(pendingSession) showSessionMatch();
+
       break;
     case 2:
       next.textContent = 'Configurar salvamento';
@@ -606,7 +614,7 @@ if (nextBtn) {
       case 4:
         if (state.results) {
           const ok = await confirmDialog({
-            title: 'Iniciar nova sessão?',
+            destructive: true, title: 'Iniciar nova sessão?',
             text: 'A lista de fotos, os grupos e a prévia desta sessão serão descartados.',
             okLabel: 'Nova sessão'
           });
@@ -628,6 +636,8 @@ const EXIT_DOUBLE_TAP_MS = 1500;
 function handleBackNavigation({ nativeExit = false } = {}) {
   const privacy = document.querySelector('dialog.diagnostic-consent[open]');
   if (privacy) { privacy.close('cancel'); return 'handled'; }
+  const confirmation=$('#confirmDialog');
+  if (confirmation?.open) { confirmation.close('cancel'); return 'handled'; }
   if (processingPhotos()) return 'handled';
 
   if (homeView || state.step === 1) {
@@ -678,7 +688,7 @@ function installBackNavigation() {
     if (typeof appPlugin?.addListener === 'function') {
       Promise.resolve(appPlugin.addListener('backButton', () => {
         const dialog = document.querySelector('dialog[open]');
-        if (dialog && (dialog.classList.contains('reward-dialog') || dialog.classList.contains('diagnostic-consent') || processingPhotos())) {
+        if (dialog && (dialog.id==='confirmDialog' || processingPhotos())) {
           dialog.close('cancel');
           return;
         }
@@ -882,7 +892,7 @@ function renderThumbDiagnosticPanel() {
   };
   if (summary) {
     const { error, attention, info } = diagnosticSummary.counts;
-    summary.textContent = `${statusLabels[diagnosticSummary.status]} · ${error} erro(s) · ${attention} atenção · ${info} informativo(s)`;
+    summary.textContent = `${statusLabels[diagnosticSummary.status]} · ${plural(error,'erro','erros')} · ${plural(attention,'aviso','avisos')} · ${plural(info,'informação','informações')}`;
   }
   if (led) {
     led.dataset.status = diagnosticSummary.status;
@@ -953,12 +963,12 @@ async function downloadDiagnosticBlob(blob, filename) {
   if (isNativeAndroid) {
     const bridge = getSafBridge();
     if (!bridge || typeof bridge.createDiagnosticDocument !== 'function') {
-      throw new Error('O salvamento nativo do diagnóstico não está disponível neste APK.');
+      throw new Error('O salvamento nativo do arquivo não está disponível neste APK.');
     }
     const mimeType = blob.type || 'application/octet-stream';
     const result = await bridge.createDiagnosticDocument({ filename, mimeType });
     if (result?.cancelled) return { cancelled: true };
-    if (!result?.uri) throw new Error('O Android não retornou o destino escolhido para o diagnóstico.');
+    if (!result?.uri) throw new Error('O Android não retornou o destino escolhido para o arquivo.');
     await writeSafFile(result.uri, blob, mimeType);
     return { saved: true, native: true };
   }
@@ -1099,8 +1109,8 @@ async function exportPhotoKairosDiagnostic() {
       const unavailable = attachmentManifest.filter(entry => !entry.included).length;
       toast(
         unavailable
-          ? `Diagnóstico ZIP salvo. ${attachmentEntries.length} foto(s) anexada(s); ${unavailable} indisponível(is).`
-          : `Diagnóstico ZIP salvo com ${attachmentEntries.length} foto(s).`,
+          ? `Diagnóstico ZIP salvo. ${plural(attachmentEntries.length,'foto anexada','fotos anexadas')}. ${plural(unavailable,'foto indisponível','fotos indisponíveis')}.`
+          : `Diagnóstico ZIP salvo com ${plural(attachmentEntries.length,'foto','fotos')}.`,
         unavailable ? 'warning' : 'ok'
       );
       return;
@@ -1556,7 +1566,7 @@ function formatGroupScheduleSummary(group) {
 }
 
 function renderGallery() {
-  showSessionMatch();
+
   const hasItems = state.items.length > 0;
   const emptyEl = $('#emptyState');
   const listEl = $('#listArea');
@@ -1783,7 +1793,7 @@ async function ungroupGroup(groupId, { askConfirm = true } = {}) {
   const group = state.groups[idx];
   if (askConfirm) {
     const ok = await confirmDialog({
-      title: `Desfazer "${group.name}"?`,
+      destructive: true, title: `Desfazer "${group.name}"?`,
       text: 'As fotos voltam a ficar soltas na grade na posição deste grupo.',
       okLabel: 'Desfazer grupo'
     });
@@ -1870,7 +1880,7 @@ function renderGroupMembersList() {
     remBtn.title = 'Tirar foto do grupo';
     remBtn.onclick = async () => {
       const ok = await confirmDialog({
-        title: `Tirar "${item.file.name}" do grupo?`,
+        destructive: true, title: `Tirar "${item.file.name}" do grupo?`,
         text: 'A foto voltará a aparecer como item separado na grade.',
         okLabel: 'Tirar do grupo'
       });
@@ -1937,6 +1947,7 @@ function openGroupConfig(groupId) {
   syncGroupConfigModalMode();
   renderGroupMembersList();
   dialog.showModal();
+  layoutActions(dialog.querySelector('.dialog-actions'));
 }
 
 const groupUngroupBtn = $('#groupUngroupBtn');
@@ -2164,7 +2175,7 @@ if (selRemoveBtn) {
     const chosen = state.items.filter(x => x.selected);
     if (!chosen.length) return;
     const ok = await confirmDialog({
-      title: `Remover ${plural(chosen.length, 'foto', 'fotos')} da lista?`,
+      destructive: true, title: `Remover ${plural(chosen.length, 'foto', 'fotos')} da lista?`,
       text: 'Os arquivos não são apagados do aparelho. Eles só saem desta lista.',
       okLabel: 'Remover da lista'
     });
@@ -2316,6 +2327,7 @@ async function showMediaPermissionInfoOnce() {
       resolve(dialog.returnValue === 'continue');
     }, { once: true });
     dialog.showModal();
+    layoutActions(dialog.querySelector('.dialog-actions'));
   });
 }
 
@@ -3103,7 +3115,7 @@ onEvent($('#folderFiles'), 'change', e => {
     return relative.split('/').filter(Boolean).length <= 2;
   });
   if (files.length < selected.length) {
-    toast(`${selected.length - files.length} arquivo(s) de subpastas ignorado(s).`, 'info');
+    toast(`${plural(selected.length-files.length,'arquivo ignorado','arquivos ignorados')} em subpastas.`, 'info');
   }
   addFiles(files.map(file => ({ file, relativePath: file.name })), new Map(), { source: 'folder' }).catch(error => {
     loadProgress.hide();
@@ -3486,7 +3498,8 @@ async function refreshReviewQuota(count) {
       return;
     }
     box.classList.toggle('short', !status.unlimited && status.remainingPhotos < count);
-    box.textContent = quotaText(status, count) + (status.bonusPhotos > 0 && !status.unlimited ? ' ' + expiryMessage : '');
+    messageBody(box,quotaText(status,count),status.bonusPhotos>0 && !status.unlimited ?
+      [{tone:'warning',title:'Validade dos créditos',text:expiryMessage}] : []);
     if (account.showsVideo && !status.unlimited && status.remainingPhotos < count) {
       const add = document.createElement('button');
       add.type = 'button';
@@ -3597,7 +3610,7 @@ function renderReview() {
     notice.hidden = notices.length === 0;
     for (const message of notices) {
       const line = document.createElement('div');
-      line.textContent = message;
+      emphasize(line,message);
       notice.append(line);
     }
     if (gpsRedactedItems.length > 0) {
@@ -3702,7 +3715,9 @@ function refreshSaveStep() {
   if (replaceOption) replaceOption.classList.toggle('disabled', !canReplace);
   const hint = $('#replaceHint');
   if (hint) {
-    hint.textContent = canReplace
+    hint.textContent = state.items.some(item=>item.source==='session')
+      ? 'Fotos de uma sessão em ZIP só podem ser salvas como cópias.'
+      : canReplace
       ? 'Grava as novas datas diretamente nos arquivos. Cada original é restaurado se algo falhar.'
       : caps.androidNative
         ? 'Indisponível para estes itens. No Android SAF, exige arquivos com URI gravável concedida.'
@@ -4702,6 +4717,10 @@ async function runExport() {
     console.error('[PhotoKairos] Edição ausente ou inválida; exportação bloqueada.');
     return;
   }
+  if (state.mode !== 'copy' && state.items.some(item=>item.source==='session')) {
+    toast('Use Criar cópias para fotos de uma sessão em ZIP.', 'warn');
+    return;
+  }
   if (state.mode === 'copy') {
     if (!state.results) collectNamingSettings();
     const namingValidation = validatePattern(state.namingSettings.pattern);
@@ -4751,7 +4770,7 @@ async function runExport() {
       if (!process) return;
     }
     if (quota.remaining === 0) {
-      await confirmDialog({ title: 'Saldo diário esgotado',
+      await confirmDialog({ title: 'Saldo diário esgotado', tone:'warning',
         informational: true,
         text: 'Não há créditos disponíveis agora. A cota diária é renovada à meia-noite, no horário de Brasília.',
         okLabel: 'Entendi' });
@@ -4760,8 +4779,8 @@ async function runExport() {
     if (pendingCount > quota.remaining) {
       allowedBatchCount = quota.remaining;
       const accepted = await confirmDialog({
-        title: 'Saldo insuficiente para todo o lote',
-        text: `Você selecionou ${pendingCount} fotos. Deseja salvar apenas as primeiras ${allowedBatchCount}? As demais ficarão pendentes.`,
+        title: 'Saldo insuficiente para todo o lote', tone:'warning',
+        text: `Você selecionou ${pendingCount} fotos. \n\nDeseja salvar apenas ${allowedBatchCount===1?'a primeira foto':'as primeiras '+allowedBatchCount+' fotos'}?\n${plural(pendingCount-allowedBatchCount,'foto ficará pendente','fotos ficarão pendentes')}.`,
         okLabel: `Salvar ${allowedBatchCount}`
       });
       if (!accepted) return;
@@ -4771,8 +4790,8 @@ async function runExport() {
   if (state.mode === 'replace') {
     if (!gpsReplacementConfirmed) {
       const ok = await confirmDialog({
-        title: `Substituir ${plural(allowedBatchCount, 'original', 'originais')}?`,
-        text: 'Antes de alterar cada original, o aplicativo salva um backup persistente. Se a gravação falhar, tenta restaurá-lo automaticamente; se o aplicativo for encerrado inesperadamente, oferecerá a recuperação na próxima abertura.',
+        destructive: true, title: `Substituir ${plural(allowedBatchCount, 'original', 'originais')}?`,
+        text: 'O PhotoKairos salva uma cópia de segurança antes de alterar cada original.\n\nSe a gravação falhar, o aplicativo tentará restaurar a foto. Se o app fechar inesperadamente, você poderá recuperar os arquivos na próxima abertura.',
         okLabel: 'Substituir originais'
       });
       if (!ok) return;
@@ -4871,7 +4890,7 @@ function appendIncomplete(card, rows, title, message, allowRetry = false) {
   const heading = document.createElement('h4');
   heading.textContent = title;
   const note = document.createElement('p');
-  note.textContent = message;
+  emphasize(note,message);
   section.append(heading, note);
   if (allowRetry) {
     const actions = document.createElement('div');
@@ -4940,7 +4959,7 @@ function renderResult() {
     : cancelled.length === list.length ? 'Processamento cancelado'
     : partial ? 'Processamento parcial' : 'Concluído com avisos';
 
-  const where = document.createElement('p');
+  const where = document.createElement('div');
   where.className = 'where muted';
   const notes = [];
   if (okList.length) {
@@ -4949,7 +4968,7 @@ function renderResult() {
   }
   if (failList.length) notes.push('Veja os erros abaixo e use “Alterar configurações” para tentar novamente.');
   if (protectedList.length) notes.push('Os originais protegidos não foram substituídos.');
-  where.textContent = notes.join(' ');
+  messageBody(where,notes.join('\n'));
   where.hidden = !notes.length;
   const gpsRedactedCount = okList.filter(r => r.gpsStatus === 'redacted').length + protectedList.length;
 
@@ -5009,7 +5028,9 @@ function renderResult() {
         : protectedList.length
           ? `${protectedList.length} ${protectedList.length === 1 ? 'foto apresentou' : 'fotos apresentaram'} dados GPS zerados/incompletos e foram protegidas contra substituição. ${platformNote}`
           : `${gpsRedactedCount} ${gpsRedactedCount === 1 ? 'original foi substituído' : 'originais foram substituídos'} após confirmação, embora os dados GPS estivessem zerados/incompletos. ${platformNote}`;
-    card.insertBefore(gpsWarning, csvBtn);
+    const alert=document.createElement('div');
+    messageBody(alert,'',[{tone:'warning',title:'Localização das fotos',text:gpsWarning.textContent}]);
+    card.insertBefore(alert, csvBtn);
   }
 
   if (protectedList.length) {
@@ -5164,7 +5185,7 @@ async function resetSession() {
   const defs = defaultDateParts();
   state.items.forEach(releaseThumbnail);
   state.items = [];
-  pendingSession = null;
+
   state.groups = [];
   state.entries = [];
   state.preview = [];
@@ -5215,8 +5236,8 @@ async function offerPendingOriginalRecovery() {
   const pending = records.filter(record => record.status === 'pending');
   if (!pending.length) return;
   const accepted = await confirmDialog({
-    title: 'Recuperação de originais pendente',
-    text: `Foi encontrado ${pending.length} backup(s) de segurança de uma substituição interrompida. Deseja restaurar os arquivos originais agora?`,
+    title: 'Recuperação de originais pendente', tone:'warning',
+    text: `Encontramos ${plural(pending.length,'cópia de segurança','cópias de segurança')} de uma substituição interrompida.\n\nDeseja restaurar os originais agora?`,
     okLabel: 'Restaurar originais'
   });
   if (!accepted) { toast('Os backups de segurança foram mantidos para recuperação posterior.', 'warn'); return; }
@@ -5252,7 +5273,7 @@ async function offerPendingOriginalRecovery() {
       restored++;
     } catch (err) { console.error(`Falha na recuperação de ${record.name}:`, err); }
   }
-  toast(`${restored} de ${pending.length} original(is) restaurado(s).`, restored === pending.length ? 'ok' : 'warn');
+  toast(`${restored} de ${plural(pending.length,'original','originais')} · restauração concluída.`, restored === pending.length ? 'ok' : 'warn');
 }
 
 /* ============================================================
@@ -5288,77 +5309,88 @@ const account = mountAccount({
 });
 
 
-// Sessões portáteis. A associação ocorre só após a aquisição normal das fotos.
-
-function showSessionMatch() {
-  const box=$('#sessionMatch');
-  box.hidden=!pendingSession;
-  if (!pendingSession) return;
-  const {items,missing}=restore(pendingSession,state.items);
-  $('#sessionSummary').textContent = 'Selecione novamente as fotos abaixo usando os botões de importação. ' +
-    items.length+' de '+pendingSession.photos.length+' encontradas. Escolha a pasta de destino novamente em Salvar.';
-  const list=$('#sessionMissing');
-  list.replaceChildren();
-  for (const file of missing) {
-    const li=document.createElement('li');
-    li.textContent=file.name+' — '+file.reason;
-    list.append(li);
-  }
-  $('#sessionApply').disabled=!items.length || state.loading;
-}
-async function savePhotoSession() {
-  if (!proSessions || processingPhotos() || !state.items.length || pendingSession) return;
+// Sessões locais Pro. O servidor valida apenas a licença.
+async function sessionOperation(work) {
+  if (!proSessions || processingPhotos() || account.playing) return;
+  sessionBusy = true;
+  const locked = $$('main, .action-bar, .stepper').filter(el=>!el.inert);
+  locked.forEach(el=>{el.inert=true;});
   try {
+    loadProgress.set(null,'Verificando a licença Pro…');
     await account.authorizePro();
-    if (processingPhotos() || !state.items.length || pendingSession) return;
+    loadProgress.hide();
+    await work();
+  } catch (error) {
+    loadProgress.hide();
+    await confirmDialog({title:'Não foi possível concluir a operação',tone:'error',informational:true,
+      text:(error instanceof SyntaxError ? 'O arquivo de sessão está inválido.' : error.message) +
+        '\n\nSuas fotos continuam na sessão atual.',okLabel:'Entendi'});
+  } finally {
+    loadProgress.hide();
+    locked.forEach(el=>{el.inert=false;});
+    sessionBusy=false;
+  }
+}
+
+async function savePhotoSession() {
+  if (!state.items.length || state.results) return;
+  await sessionOperation(async()=>{
     collectNamingSettings();
     syncEntriesWithState();
     const value=id=>$('#'+id).value;
     const data=snapshot(state,{mode:state.dateMode,startDate:value('startDate'),startTime:value('startTime'),
       endDate:value('endDate'),endTime:value('endTime'),intervalMin:selectedInterval()});
-    const file=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
-    const result=await downloadDiagnosticBlob(file,'PhotoKairos_sessao_'+Date.now()+'.json');
-    if (!result?.cancelled) toast('Sessão exportada sem as fotos.','success');
-  } catch (error) { toast(error.message,'error'); }
+    const schedule=evaluateQueuePreview();
+    if(schedule.error) throw new Error(schedule.error);
+    const times=new Map(schedule.preview.map(({id,date})=>[id,date]));
+    data.photos.forEach((p,i)=>{
+      const d=times.get(state.items[i].id);
+      p.scheduledLocal=[d.getFullYear(),d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()];
+    });
+    const size=state.items.reduce((n,item)=>n+item.file.size,0)+JSON.stringify(data).length+state.items.length*512;
+    const estimate=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(Math.max(.1,size/1048576));
+    const ok=await confirmDialog({title:'Salvar sessão em ZIP?',okLabel:'Salvar sessão',tone:'info',
+      text:plural(state.items.length,'foto','fotos')+' · '+plural(state.groups.length,'grupo','grupos')+' · Cerca de '+estimate+' MB\n\nO ZIP reúne as fotos e as configurações para você continuar em outro momento.',
+      callouts:[{tone:'privacy',title:'Privacidade',text:'As fotos serão incluídas sem alterações e podem conter localização GPS, data e horário. Guarde o ZIP em um local seguro.'}]});
+    if (!ok) return;
+    const zip=await packSession(data,state.step,state.items,resolveReadableSourceFile,(i,n,file,writing)=>{
+      loadProgress.set((i/n+(writing?1:0))*.45,writing?'Montando o ZIP':'Verificando as fotos',i+1,n,file);
+    });
+    loadProgress.set(.95,'Salvando a sessão…');
+    const result=await downloadDiagnosticBlob(zip,'PhotoKairos_Sessao_'+new Date().toISOString().replace(/[:.]/g,'-')+'.zip');
+    if(!result?.cancelled) toast('Sessão em ZIP preparada.','success');
+  });
 }
-function installSessions() {
-  if (!proSessions) return;
-  $('#sessionTools').hidden=false;
-  $('#sessionSave').onclick=savePhotoSession;
-  $('#sessionReview').onclick=savePhotoSession;
-  $('#sessionLoad').onclick=()=>{ if(!processingPhotos()) $('#sessionFile').click(); };
-  $('#sessionFile').onchange=async e=>{
-    const file=e.target.files[0];
-    e.target.value='';
-    if (!file || processingPhotos()) return;
-    try {
-      await account.authorizePro();
-      const parsed=readSnapshot(await file.text());
-      if (state.step!==1 || processingPhotos()) return;
-      pendingSession=parsed;
-      state.maxStep=1;
-      showSessionMatch();
-      updateChrome();
-    } catch (error) { toast(error instanceof SyntaxError ? 'Selecione o JSON de sessão do PhotoKairos.' : error.message,'error'); }
-  };
-  $('#sessionCancel').onclick=()=>{pendingSession=null; showSessionMatch(); updateChrome();};
-  $('#sessionApply').onclick=async()=>{
-    if (!pendingSession || processingPhotos()) return;
-    const s=pendingSession;
-    const {missing,...restored}=restore(s,state.items);
-    if (!restored.items.length) return;
-    const extras=state.items.length-restored.items.length;
-    if (!await confirmDialog({title:'Retomar sessão?',text:'Aplicar a ordem e as configurações salvas a '+restored.items.length+
-      ' foto(s)? '+missing.length+' ausente(s). '+extras+' arquivo(s) fora da sessão sairão da fila. Os originais serão mantidos.',
-      okLabel:'Aplicar sessão'})) return;
-    if (pendingSession!==s || processingPhotos()) return;
-    const kept=new Set(restored.items);
-    state.items.filter(item=>!kept.has(item)).forEach(releaseThumbnail);
-    Object.assign(state,restored,{maxStep:1,preview:[],results:null,retryIds:null,retryBaseResults:null});
-    state.items.forEach(item=>{item.selected=false;});
+
+async function openPhotoSession(file) {
+  await sessionOperation(async()=>{
+    if(state.items.length && !await confirmDialog({title:'Abrir outra sessão?',tone:'warning',
+      text:'A fila atual será substituída depois que o ZIP for verificado. Os arquivos originais serão mantidos.',
+      okLabel:'Abrir sessão'})) return;
+    loadProgress.set(null,'Conferindo o arquivo de sessão…');
+    const {manifest:s,restored}=await unpackSession(file,(i,n,name)=>
+      loadProgress.set(.75*i/n,'Verificando a integridade',i+1,n,name));
+    for (const [i,item] of restored.items.entries()) {
+      if(!isSupportedImageFile(item.file)) throw new Error('A sessão contém uma foto em formato incompatível.');
+      item.format=ext(item.file.name) || item.file.type.split('/')[1];
+      loadProgress.set(.75+.25*i/restored.items.length,'Lendo metadados',i+1,restored.items.length,item.file.name);
+      if (isJpeg(item)) {
+        try { item.gpsInfo=await readJpegGps(item.file); item.gpsStatus=item.gpsInfo.status; }
+        catch { item.gpsStatus='unknown'; item.gpsInfo={status:'unknown'}; }
+      }
+      try { item.metadataDate=(await readPhotoMetadata(item.file)).date; }
+      catch(error) { item.metadataError=error.message; }
+      if (!item.metadataDate) {
+        item.metadataDate=extractDateFromFilename(item.file.name);
+        item.dateFromName=!!item.metadataDate;
+      }
+    }
+    const old=state.items;
+    Object.assign(state,restored,{maxStep:s.step,preview:[],results:null,retryIds:null,retryBaseResults:null,
+      gpsReplaceExcludedIds:new Set(),mode:'copy'});
     destinationHandle=null;
     $('#chooseDestinationBtn').textContent='Escolher pasta';
-    $('#destinationLabel').textContent='Escolha novamente a pasta de destino.';
+    $('#destinationLabel').textContent='Escolha uma pasta para as novas cópias.';
     currentSortValue=$('#sort').value='manual';
     for(const k of ['startDate','startTime','endDate','endTime']) $('#'+k).value=s.dates[k];
     $('#interval').value=s.dates.intervalMin;
@@ -5369,10 +5401,25 @@ function installSessions() {
     }
     $('#namingJpegToJpg').checked=n.jpegToJpg;
     $('#preserveLastModified').checked=state.preserveLastModified;
-    $('input[name="mode"][value="'+state.mode+'"]').checked=true;
-    pendingSession=null;
-    syncChips(); syncMode(); renderGallery(); goTo(1);
-    toast('Sessão carregada. Confira a fila antes de continuar.','success');
+    $('input[name="mode"][value="copy"]').checked=true;
+    syncChips(); syncMode(); showSaveForm(); renderGallery(); refreshSaveStep();
+    goTo(s.step);
+    for(const item of old) await releaseItem(item).catch(()=>{});
+    toast('Sessão recuperada. As fotos serão salvas como cópias.','success');
+  });
+}
+function installSessions() {
+  if (!proSessions) return;
+  $('#sessionTools').hidden=false;
+  for(const button of $$('.save-project')) {
+    button.hidden=false;
+    button.onclick=savePhotoSession;
+  }
+  $('#sessionLoad').onclick=()=>{ if(!processingPhotos()) $('#sessionFile').click(); };
+  $('#sessionFile').onchange=e=>{
+    const file=e.target.files[0];
+    e.target.value='';
+    if(file) void openPhotoSession(file);
   };
 }
 installSessions();

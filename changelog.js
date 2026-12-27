@@ -1,7 +1,15 @@
-export const APP_VERSION = '0.7.12';
-export const APP_BUILD = 112;
+export const APP_VERSION = '0.7.13';
+export const APP_BUILD = 113;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.13', build: 113, date: '2026-12-27',
+    changes: [
+      'A edição Pro permite salvar e reabrir a sessão em ZIP com fotos, grupos, ordem, datas e configurações de nomes, sem selecionar as fotos novamente.',
+      'A abertura verifica a integridade das fotos. As sessões recuperadas permitem salvar apenas cópias.',
+      'Os diálogos separam as orientações e os avisos de privacidade. No celular, os botões têm o mesmo tamanho e ficam empilhados quando falta espaço.'
+    ]
+  },
   {
     version: '0.7.12', build: 112, date: '2026-12-27',
     changes: [

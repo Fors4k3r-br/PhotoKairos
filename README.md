@@ -8,7 +8,11 @@ Preserve wrangler.toml. Veja worker/README.md antes de implantar o Worker e conf
 
 A partir do décimo vídeo concluído, a próxima oferta ressalta que os créditos expiram à meia-noite de Brasília. Cada novo vídeo confirmado continua valendo dez fotos. Atualize também o Worker para remover o teto anterior.
 
-Na edição Pro com licença ativa, na etapa Fotos ou Revisão, escolha Salvar sessão. O JSON contém nomes e parâmetros da fila, sem arquivos ou permissões. Guarde-o em local privado. Para retomar, entre em Fotos, escolha Carregar sessão, abra o JSON e selecione os originais ou o mesmo ZIP. Confira a lista, escolha Usar encontradas e confirme. Arquivos com o mesmo nome, tamanho e data são associados na ordem de seleção. Escolha a pasta de destino novamente. A sessão salva a configuração da fila, não o histórico de créditos ou o resultado das gravações.
+Na edição Pro com licença ativa, use Salvar sessão antes de exportar. O ZIP contém sessao.json e as fotos originais recebidas, organizadas por grupo. Pode conter localização, data e hora. Guarde-o em local privado. O ZIP não é criptografado. A licença é verificada pela internet, sem enviar o ZIP ao servidor.
+
+Em Fotos, escolha Carregar sessão e abra o ZIP gerado pelo app sem editar ou recomprimir. A fila, os grupos, as datas e a nomeação voltam sem selecionar os arquivos novamente. Escolha novamente o destino para salvar cópias. Permissões, histórico de créditos e resultados não fazem parte da sessão. O JSON avulso anterior não abre neste fluxo.
+
+Limites do formato por sessão: 10.000 fotos, até 256 MiB por foto, manifesto até 16 MiB e ZIP inferior a 4 GiB. Em aparelhos com pouca memória, use lotes menores.
 
 A retomada vale para o lote aberto. Nova sessão descarta a fila. Mantenha o app aberto e a permissão da pasta até concluir. O botão Processar fotos pendentes considera apenas os itens sem créditos. Para erros, cancelamentos ou mudanças de configuração, use Alterar configurações. A numeração dos nomes é calculada sobre o lote original. O saldo na Revisão é uma consulta. O servidor autoriza novamente ao salvar.
 
