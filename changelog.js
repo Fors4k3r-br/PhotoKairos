@@ -1,7 +1,15 @@
-export const APP_VERSION = '0.7.9';
-export const APP_BUILD = 109;
+export const APP_VERSION = '0.7.10';
+export const APP_BUILD = 110;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.10', build: 110, date: '2026-12-27',
+    changes: [
+      'O aplicativo Android Pro verifica a licença online antes de cada exportação.',
+      'É possível preparar as fotos e ajustar o lote mesmo antes de entrar na conta Pro.',
+      'Os workflows Android Free e Pro geram APK, AAB assinado ou ambos.'
+    ]
+  },
   {
     version: '0.7.9', build: 109, date: '2026-12-26',
     changes: [

@@ -80,7 +80,7 @@ jobs:
           VITE_APP_EDITION: free
           VITE_ADMOB_NATIVE_PLUGIN: 'true'
           VITE_DEMO_REWARDS: ${{ inputs.testar_recompensas }}
-          PUBLICAR: ${{ inputs.publicar_release }}
+          PUBLICAR: ${{ inputs.publicar_release && !startsWith(inputs.formato, 'AAB') }}
           VITE_ADMOB_REWARDED_UNIT_ID: ${{ secrets.ADMOB_REWARDED_UNIT_ID_FREE || vars.ADMOB_REWARDED_UNIT_ID_FREE || 'ca-app-pub-3940256099942544/5224354917' }}
           ADMOB_APP_ID_FREE: ${{ secrets.ADMOB_APP_ID_FREE || vars.ADMOB_APP_ID_FREE || 'ca-app-pub-3940256099942544~3347511713' }}
           ANDROID_KEYSTORE_BASE64_FREE: ${{ secrets.ANDROID_KEYSTORE_BASE64_FREE }}
@@ -459,13 +459,17 @@ jobs:
             echo "ERRO: A Google Play Store exige um AAB assinado (release). Configure os Secrets do keystore."
             exit 1
           fi
+          chmod +x gradlew
           ./gradlew bundleRelease
 
       - name: Verificar assinatura do AAB
         if: ${{ !startsWith(inputs.formato, 'APK') && env.BUILD_TYPE == 'release' }}
         run: |
-          jarsigner -verify \
-            android/app/build/outputs/bundle/release/app-release.aab
+          set -eo pipefail
+          jarsigner -J-Duser.language=en -J-Duser.country=US -verify \
+            android/app/build/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/aab-check.txt"
+          grep -Fxq 'jar verified.' "$RUNNER_TEMP/aab-check.txt"
+          if grep -qi 'unsigned entries' "$RUNNER_TEMP/aab-check.txt"; then exit 1; fi
 
       - name: Preparar AAB Free
         if: ${{ !startsWith(inputs.formato, 'APK') }}
@@ -474,6 +478,7 @@ jobs:
           echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
           SRC="android/app/build/outputs/bundle/release/app-release.aab"
           BASENAME="PhotoKairos_v${APP_VERSION}_Free"
+          if [ "${VITE_DEMO_REWARDS:-}" = true ]; then BASENAME="${BASENAME}_DEMO"; fi
           mkdir -p dist-aab
           cp "$SRC" "dist-aab/${BASENAME}.aab"
           echo "AAB_BASENAME=${BASENAME}" >> "$GITHUB_ENV"
@@ -516,39 +521,25 @@ jobs:
           RASCUNHO: ${{ inputs.release_rascunho }}
         run: |
           TAG="v${APP_VERSION}"
-          ASSET="dist-apk/$(printf '%s' "${APK_BASENAME}" | tr ' ' '_').apk"
-          cp "dist-apk/${APK_BASENAME}.apk" "${ASSET}"
-
-          node - <<'NODE'
-          const fs = require('fs');
-          const raw = fs.readFileSync('changelog.js', 'utf8');
-          const verMatch = raw.match(/APP_VERSION\s*=\s*'([^']+)'/);
-          if (!verMatch) throw new Error('APP_VERSION ausente em changelog.js.');
-          const ver = verMatch[1];
-          const blockMatch = raw.match(new RegExp("version:\\s*'" + ver.replace(/\./g, '\\\\.') + "'[\\s\\S]*?changes:\\s*\\[([\\s\\S]*?)\\]"));
-          let notes = [];
-          if (blockMatch) {
-            notes = [...blockMatch[1].matchAll(/'((?:\\'|[^'])*)'/g)].map(m => '- ' + m[1].replace(/\\'/g, "'"));
-          }
-          fs.writeFileSync('release-notes.md', notes.length ? notes.join('\n') : ('PhotoKairos v' + ver));
+          ASSET="dist-apk/${APK_BASENAME}.apk"
+          node --input-type=module <<'NODE'
+          import { APP_VERSION, CHANGELOG } from './changelog.js';
+          import { writeFileSync } from 'node:fs';
+          const notes = CHANGELOG.find(item => item.version === APP_VERSION)?.changes || [];
+          writeFileSync('release-notes.md', notes.map(line => '- ' + line).join('\n') || 'PhotoKairos v' + APP_VERSION);
           NODE
 
-          EXISTENTE="$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq ".[] | select(.tag_name==\"${TAG}\") | \"\(.id) \(.draft)\"" | head -n1)"
-          if [ -n "${EXISTENTE}" ]; then
-            REL_ID="${EXISTENTE%% *}"
-            REL_DRAFT="${EXISTENTE##* }"
-          fi
-
-          if [ -n "${EXISTENTE}" ] && [ "${REL_DRAFT}" = "false" ]; then
-            echo "Já existe uma Release pública ${TAG}: anexando/substituindo apenas o APK Free."
-            gh release upload "${TAG}" "${ASSET}" --clobber
-          else
-            if [ -n "${EXISTENTE}" ]; then
-              echo "Rascunho ${TAG} anterior encontrado: substituindo."
-              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${REL_ID}"
+          RELEASES=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq '.[] | [.tag_name,.draft] | @tsv')
+          DRAFT=$(awk -v tag="$TAG" '$1 == tag {print $2; exit}' <<< "$RELEASES")
+          if [ -n "$DRAFT" ]; then
+            if [ "$DRAFT" != "$RASCUNHO" ]; then
+              echo "::error::A visibilidade da Release existente difere da solicitada. Confira a Release antes de anexar o APK."
+              exit 1
             fi
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
             ARGS=(--title "PhotoKairos v${APP_VERSION}" --notes-file release-notes.md --target "${GITHUB_SHA}")
-            if [ "${RASCUNHO}" = "true" ]; then ARGS+=(--draft); fi
-            gh release create "${TAG}" "${ASSET}" "${ARGS[@]}"
+            if [ "$RASCUNHO" = "true" ]; then ARGS+=(--draft); fi
+            gh release create "$TAG" "$ASSET" "${ARGS[@]}"
           fi
-          echo "Release ${TAG} (Free) publicada (rascunho=${RASCUNHO})." >> "$GITHUB_STEP_SUMMARY"
+          echo "APK anexado à Release $TAG (rascunho=$RASCUNHO)." >> "$GITHUB_STEP_SUMMARY"

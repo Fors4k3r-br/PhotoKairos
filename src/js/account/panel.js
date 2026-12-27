@@ -92,7 +92,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
     button.hidden = !!session || busy || !button.childElementCount;
     if (!session) balance.textContent = '';
     mode.textContent = !android ? 'Neste dispositivo, o uso da versão web é ilimitado durante os testes.'
-      : !free ? 'APK Pro · Uso ilimitado neste aparelho.'
+      : !free ? 'APK Pro · Para exportar, entre com uma conta Pro e mantenha a conexão com a internet.'
       : session ? 'APK Free · A exportação usa a licença e o saldo da conta. É preciso estar online.'
       : 'APK Free · Entre com Google e conecte-se à internet para exportar fotos.';
   }
@@ -244,6 +244,29 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       const result = await getStatus(current);
       if (current === session) eligible = !result.unlimited;
       return current === session ? result : null;
+    },
+    async authorizePro() {
+      await ready;
+      if (!session) throw new Error('Entre com sua conta Pro em Início → Minha conta para exportar.');
+      const run = generation;
+      const current = session;
+      let status;
+      try {
+        status = await getStatus(current);
+      } catch (error) {
+        if (error.status === 401 && run === generation && session === current) {
+          await leave(true);
+          throw new Error('Sessão expirada. Entre novamente em Minha conta.');
+        }
+        throw new Error('Não foi possível confirmar a licença Pro. Verifique a conexão e tente novamente.');
+      }
+      if (run !== generation || session !== current || !(current.expires > Date.now())) {
+        throw new Error('A sessão mudou. Confira Minha conta antes de exportar.');
+      }
+      showBalance(balance, status);
+      if (status.edition !== 'pro' || status.unlimited !== true) {
+        throw new Error('Conta Free. Use o APK Free ou entre com uma conta Pro para exportar.');
+      }
     },
     async authorize() {
       await ready;

@@ -4723,6 +4723,10 @@ async function runExport() {
   const pendingCount = pendingItems.filter(item => !state.gpsReplaceExcludedIds.has(item.id)).length;
   let allowedBatchCount = pendingCount;
   let quota = null;
+  if (pendingCount && !isFreeEdition() && (isNativeAndroid || import.meta.env.VITE_ANDROID_PRO === 'true')) {
+    try { await account.authorizePro(); }
+    catch (error) { toast(error.message, 'error'); return; }
+  }
   if (pendingCount && isFreeEdition() && isNativeAndroidApp()) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try { quota = await account.authorize(); }
