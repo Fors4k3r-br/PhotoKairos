@@ -1,8 +1,12 @@
-name: Gerar APK Android (Pro)
+name: Gerar APK / AAB Android (Pro)
 
 on:
   workflow_dispatch:
     inputs:
+      gerar_aab:
+        description: "Gerar AAB (Android App Bundle) assinado para a Google Play Store"
+        type: boolean
+        default: false
       publicar_release:
         description: "Publicar o APK Pro em Releases"
         type: boolean
@@ -373,6 +377,45 @@ jobs:
           echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
           echo "APK_BASENAME=${BASENAME}" >> "$GITHUB_ENV"
           ls -lah dist-apk
+
+      - name: Compilar AAB Pro (Play Store)
+        if: ${{ inputs.gerar_aab }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          if [ "${BUILD_TYPE}" != "release" ]; then
+            echo "ERRO: A Google Play Store exige um AAB assinado (release). Configure os Secrets do keystore."
+            exit 1
+          fi
+          ./gradlew bundleRelease
+
+      - name: Verificar assinatura do AAB
+        if: ${{ inputs.gerar_aab && env.BUILD_TYPE == 'release' }}
+        run: |
+          jarsigner -verify -verbose -certs \
+            android/app/build/outputs/bundle/release/app-release.aab
+
+      - name: Preparar AAB Pro
+        if: ${{ inputs.gerar_aab }}
+        run: |
+          SRC="android/app/build/outputs/bundle/release/app-release.aab"
+          BASENAME="PhotoKairos_v${APP_VERSION}_Pro"
+          mkdir -p dist-aab
+          cp "$SRC" "dist-aab/${BASENAME}.aab"
+          echo "AAB_BASENAME=${BASENAME}" >> "$GITHUB_ENV"
+          ls -lah dist-aab
+
+      - name: Publicar AAB Pro nos Artifacts
+        if: ${{ inputs.gerar_aab }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.AAB_BASENAME }}-aab
+          path: dist-aab/*.aab
+          archive: true
+          if-no-files-found: error
 
       - name: Publicar APK Pro nos Artifacts (zip)
         if: ${{ !inputs.apk_direto }}
