@@ -3,28 +3,32 @@ name: Gerar APK / AAB Android (Free)
 on:
   workflow_dispatch:
     inputs:
-      gerar_aab:
-        description: "Gerar AAB (Android App Bundle) assinado para a Google Play Store"
-        type: boolean
-        default: false
+      formato:
+        description: "O que gerar nesta execução?"
+        type: choice
+        default: "Ambos — APK (instalação direta) + AAB (Google Play Store)"
+        options:
+          - "Ambos — APK (instalação direta) + AAB (Google Play Store)"
+          - "APK — Somente arquivo instalável (.apk) para testes/Releases"
+          - "AAB — Somente Bundle assinado (.aab) para a Google Play Store"
       publicar_release:
-        description: "Publicar o APK Free em Releases"
+        description: "[APK] Publicar no GitHub Releases (ignorado se gerar apenas AAB)"
         type: boolean
         default: false
       release_rascunho:
-        description: "Release como rascunho (só visível para você)"
+        description: "[APK] ↳ Criar Release como rascunho (visível só para você)"
         type: boolean
         default: true
       apk_direto:
-        description: "Artefato como APK direto (sem zip)"
+        description: "[APK] ↳ Salvar artefato .apk direto (sem compactar em .zip)"
         type: boolean
         default: false
       testar_recompensas:
-        description: "Usar Worker e saldo de demonstração com anúncios de teste (sem Release)"
+        description: "[TESTE] Modo demo com saldo fictício e anúncios de teste (sem Release)"
         type: boolean
         default: false
       permitir_ids_teste_apk_assinado:
-        description: "Permitir APK Free assinado usando os IDs oficiais de teste do Google AdMob"
+        description: "[TESTE] Liberar build assinado usando os IDs de teste do AdMob"
         type: boolean
         default: false
 
@@ -396,7 +400,7 @@ jobs:
           grep -Ei 'admob|AppPlugin' "$PLUGINS_JSON"
 
       - name: Compilar APK Free
-        if: ${{ !inputs.gerar_aab }}
+        if: ${{ !startsWith(inputs.formato, 'AAB') }}
         env:
           ANDROID_KEYSTORE_PASSWORD_FREE: ${{ secrets.ANDROID_KEYSTORE_PASSWORD_FREE }}
           ANDROID_KEY_ALIAS_FREE: ${{ secrets.ANDROID_KEY_ALIAS_FREE }}
@@ -417,7 +421,7 @@ jobs:
           fi
 
       - name: Verificar assinatura Android
-        if: ${{ !inputs.gerar_aab && env.BUILD_TYPE == 'release' }}
+        if: ${{ !startsWith(inputs.formato, 'AAB') && env.BUILD_TYPE == 'release' }}
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           if [ -z "$APKSIGNER" ]; then
@@ -429,7 +433,7 @@ jobs:
             android/app/build/outputs/apk/release/app-release.apk
 
       - name: Ler versão do changelog.js e preparar APK Free
-        if: ${{ !inputs.gerar_aab }}
+        if: ${{ !startsWith(inputs.formato, 'AAB') }}
         run: |
           APP_VERSION=$(node -e "const fs = require('fs'); const s = fs.readFileSync('changelog.js', 'utf8'); const m = s.match(/APP_VERSION\s*=\s*'([^']+)'/); if (!m) { console.error('APP_VERSION ausente em changelog.js'); process.exit(1); } console.log(m[1]);")
           SRC="$(ls android/app/build/outputs/apk/${BUILD_TYPE}/*.apk | head -n1)"
@@ -444,7 +448,7 @@ jobs:
           ls -lah dist-apk
 
       - name: Compilar AAB Free (Play Store)
-        if: ${{ inputs.gerar_aab }}
+        if: ${{ !startsWith(inputs.formato, 'APK') }}
         env:
           ANDROID_KEYSTORE_PASSWORD_FREE: ${{ secrets.ANDROID_KEYSTORE_PASSWORD_FREE }}
           ANDROID_KEY_ALIAS_FREE: ${{ secrets.ANDROID_KEY_ALIAS_FREE }}
@@ -458,13 +462,13 @@ jobs:
           ./gradlew bundleRelease
 
       - name: Verificar assinatura do AAB
-        if: ${{ inputs.gerar_aab && env.BUILD_TYPE == 'release' }}
+        if: ${{ !startsWith(inputs.formato, 'APK') && env.BUILD_TYPE == 'release' }}
         run: |
           jarsigner -verify \
             android/app/build/outputs/bundle/release/app-release.aab
 
       - name: Preparar AAB Free
-        if: ${{ inputs.gerar_aab }}
+        if: ${{ !startsWith(inputs.formato, 'APK') }}
         run: |
           APP_VERSION=$(node -e "const fs = require('fs'); const s = fs.readFileSync('changelog.js', 'utf8'); const m = s.match(/APP_VERSION\s*=\s*'([^']+)'/); if (!m) { console.error('APP_VERSION ausente em changelog.js'); process.exit(1); } console.log(m[1]);")
           echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
@@ -476,7 +480,7 @@ jobs:
           ls -lah dist-aab
 
       - name: Publicar AAB Free nos Artifacts
-        if: ${{ inputs.gerar_aab }}
+        if: ${{ !startsWith(inputs.formato, 'APK') }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.AAB_BASENAME }}-aab
@@ -485,7 +489,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publicar APK Free nos Artifacts (zip)
-        if: ${{ !inputs.gerar_aab && !inputs.apk_direto }}
+        if: ${{ !startsWith(inputs.formato, 'AAB') && !inputs.apk_direto }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.APK_BASENAME }}
@@ -494,7 +498,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publicar APK Free nos Artifacts (APK direto)
-        if: ${{ !inputs.gerar_aab && inputs.apk_direto }}
+        if: ${{ !startsWith(inputs.formato, 'AAB') && inputs.apk_direto }}
         uses: actions/upload-artifact@v7
         with:
           path: dist-apk/*.apk
@@ -502,11 +506,11 @@ jobs:
           if-no-files-found: error
 
       - name: Aviso - Release só com APK assinado
-        if: ${{ !inputs.gerar_aab && inputs.publicar_release && env.BUILD_TYPE != 'release' }}
+        if: ${{ !startsWith(inputs.formato, 'AAB') && inputs.publicar_release && env.BUILD_TYPE != 'release' }}
         run: echo "::warning::Release não publicada, porque este build Free é de debug. Configure os Secrets do keystore para release."
 
       - name: Publicar em Releases
-        if: ${{ !inputs.gerar_aab && inputs.publicar_release && env.BUILD_TYPE == 'release' }}
+        if: ${{ !startsWith(inputs.formato, 'AAB') && inputs.publicar_release && env.BUILD_TYPE == 'release' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RASCUNHO: ${{ inputs.release_rascunho }}
