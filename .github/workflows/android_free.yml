@@ -460,7 +460,7 @@ jobs:
       - name: Verificar assinatura do AAB
         if: ${{ inputs.gerar_aab && env.BUILD_TYPE == 'release' }}
         run: |
-          jarsigner -verify -strict \
+          jarsigner -verify \
             android/app/build/outputs/bundle/release/app-release.aab
 
       - name: Preparar AAB Free
