@@ -1,7 +1,15 @@
-export const APP_VERSION = '0.7.13';
-export const APP_BUILD = 113;
+export const APP_VERSION = '0.7.14';
+export const APP_BUILD = 114;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.14', build: 114, date: '2026-12-28',
+    changes: [
+      'As barras de carregamento e salvamento exibem tempo estimado, etapa e arquivo em três linhas separadas.',
+      'Os botões Alterar configurações e Nova sessão dividem melhor o espaço na Revisão e mantêm as palavras inteiras.',
+      'O APK Pro exige uma pasta de destino para salvar cópias, inclusive em sessões recuperadas por ZIP.'
+    ]
+  },
   {
     version: '0.7.13', build: 113, date: '2026-12-27',
     changes: [

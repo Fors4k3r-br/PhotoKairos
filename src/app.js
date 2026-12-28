@@ -116,6 +116,14 @@ let pwaBackNavigation = null;
 const NEW_SESSION_RELOAD_KEY = 'photokairos:activate-photos-after-reload';
 
 let destinationHandle = null;
+const requiresCopyFolder = isNativeAndroid || import.meta.env.VITE_ANDROID_PRO === 'true';
+
+function missingCopyFolder() {
+  if (!requiresCopyFolder || state.mode !== 'copy' || destinationHandle) return false;
+  goTo(3);
+  toast('Em Salvar, escolha uma pasta para que o aplicativo possa verificar cada cópia.', 'warn');
+  return true;
+}
 
 function getPreserveLastModified() {
   const el = $('#preserveLastModified');
@@ -335,15 +343,14 @@ function makeProgress(root) {
       bar.classList.toggle('done', value === 100);
       api.base = text.charAt(0).toUpperCase() + text.slice(1);
       api.refresh();
-      filename.textContent = name;
-      fileLine.hidden = !name;
+      filename.textContent = name || '—';
       fileLine.title = name;
       const elapsed = (now - started) / 1000;
-      eta.textContent = '';
+      eta.textContent = value === 100 ? '0 s' : 'Calculando…';
       if (fraction > 0 && fraction < 1 && elapsed >= 1.5 && index > 1) {
         const seconds = Math.max(1, Math.round(elapsed * (1 - fraction) / fraction));
         const duration = seconds < 60 ? seconds + ' s' : Math.round(seconds / 60) + ' min';
-        eta.textContent = ' (~' + duration + ' restantes)';
+        eta.textContent = 'Cerca de ' + duration;
       }
     },
     refresh() { stage.textContent = api.base + api.suffix; },
@@ -473,6 +480,7 @@ function updateChrome() {
   back.hidden = state.step === 1;
   back.disabled = false;
   next.disabled = false;
+  back.parentElement.classList.toggle('result-actions', state.step === 4 && !!state.results);
   back.textContent = 'Voltar';
 
   $('#reviewContent').hidden = Boolean(state.results);
@@ -3560,7 +3568,7 @@ function renderReview() {
       const destinationLine = document.createElement('p');
       destinationLine.textContent = destinationHandle
         ? `Destino: ${getDestinationLabelText(destinationHandle)}`
-        : isFreeEdition() && isNativeAndroidApp() ? 'Destino: escolha uma pasta em Salvar' : 'Destino: downloads do navegador';
+        : requiresCopyFolder ? 'Destino: escolha uma pasta em Salvar' : 'Destino: downloads do navegador';
       saveSummary.append(destinationLine);
       const settings = normalizeSettings(state.namingSettings);
       const namingLine = document.createElement('p');
@@ -3568,7 +3576,7 @@ function renderReview() {
       saveSummary.append(namingLine);
       const foldersLine = document.createElement('p');
       const folderLabels = { keep: 'manter subpastas originais', flat: 'tudo na mesma pasta', bydate: 'organizar por ano/mês' };
-      foldersLine.textContent = `Pastas: ${destinationHandle ? (folderLabels[settings.folders] || 'padrão') : 'não disponíveis nos downloads do navegador'}`;
+      foldersLine.textContent = `Pastas: ${destinationHandle ? (folderLabels[settings.folders] || 'padrão') : (requiresCopyFolder ? 'escolha o destino em Salvar' : 'não disponíveis nos downloads do navegador')}`;
       saveSummary.append(foldersLine);
     }
   }
@@ -3750,6 +3758,7 @@ function refreshSaveStep() {
   if (!canPickDest) {
     if (destLabel) {
       destLabel.textContent =
+        requiresCopyFolder ? 'O seletor de pastas do Android está indisponível. Não é possível salvar cópias.' :
         'Este navegador não permite escolher uma pasta. As cópias serão baixadas pelo navegador, uma a uma.';
     }
     if (destBtn) destBtn.hidden = true;
@@ -3759,10 +3768,8 @@ function refreshSaveStep() {
       destBtn.textContent = destinationHandle ? 'Trocar pasta' : 'Escolher pasta';
     }
     if (destLabel && !destinationHandle) {
-      destLabel.textContent = caps.androidSaf
-        ? (isFreeEdition() && isNativeAndroidApp()
-          ? 'Escolha uma pasta no Android para confirmar a gravação das cópias.'
-          : 'Nenhuma pasta SAF escolhida. Escolha uma pasta no Android ou deixe para baixar/compartilhar.')
+      destLabel.textContent = requiresCopyFolder
+        ? 'Escolha uma pasta no Android para confirmar a gravação das cópias.'
         : 'Nenhuma pasta escolhida. Por padrão, as cópias serão enviadas aos downloads do navegador.';
     }
   }
@@ -4751,7 +4758,8 @@ async function runExport() {
   const pendingCount = pendingItems.filter(item => !state.gpsReplaceExcludedIds.has(item.id)).length;
   let allowedBatchCount = pendingCount;
   let quota = null;
-  if (pendingCount && !isFreeEdition() && (isNativeAndroid || import.meta.env.VITE_ANDROID_PRO === 'true')) {
+  if (pendingCount && !isFreeEdition() && requiresCopyFolder) {
+    if (missingCopyFolder()) return;
     try { await account.authorizePro(); }
     catch (error) { toast(error.message, 'error'); return; }
   }
@@ -4759,11 +4767,7 @@ async function runExport() {
     for (let attempt = 0; attempt < 2; attempt++) {
       try { quota = await account.authorize(); }
       catch (error) { toast(error.message, 'error'); return; }
-      if (state.mode === 'copy' && !destinationHandle) {
-        toast('Em Salvar, escolha uma pasta para que o aplicativo possa verificar cada cópia.', 'warn');
-        goTo(3);
-        return;
-      }
+      if (missingCopyFolder()) return;
       if (quota.remaining || !account.canEarn || attempt) break;
       const process = await account.earn({ count: pendingCount, pending: !!state.retryIds });
       await refreshReviewQuota(pendingCount);

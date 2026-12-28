@@ -226,9 +226,11 @@ html.capacitor-android .app-header { padding-top: 14px; }
 .progress-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
 .progress-head strong { min-width:0; font-size:.96rem; font-weight:650; overflow-wrap:anywhere; }
 .progress-head .pct:not(:empty)::before { content:' · '; }
-.progress-detail, .progress-file { font-size:.84rem; line-height:1.45; margin-top:7px; }
-.progress-file, .progress-detail .eta { color:var(--muted); }
-.progress-file { margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.progress-time, .progress-detail, .progress-file { font-size:.84rem; line-height:1.45; margin:3px 0 0; }
+.progress-time { margin-top:7px; }
+.progress-file, .progress-time { color:var(--muted); }
+.progress-time .eta { color:var(--text); font-weight:600; }
+.progress-file { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .progress-file bdi { font-family:ui-monospace,monospace; }
 .progress-cancel-btn {
   flex:none; min-height:40px; padding:0 12px; border-radius:10px; font-size:.85rem;
@@ -652,6 +654,12 @@ input[type='checkbox']:disabled { opacity: .5; cursor: not-allowed; }
 .action-inner .btn { min-height: 48px; min-width:0; padding:5px 8px; font-size: 0.96rem; overflow-wrap:anywhere; }
 #backBtn { flex: 0 0 34%; }
 #nextBtn { flex: 1; }
+.action-inner.result-actions { flex-wrap:wrap; }
+.result-actions #backBtn, .result-actions #nextBtn {
+  flex:1 1 45%; min-width:min-content; white-space:normal;
+  word-break:normal; overflow-wrap:normal; hyphens:none; line-height:1.25;
+}
+body:has(.result-actions) main { padding-bottom:calc(8.5rem + var(--safe-bottom)); }
 #backBtn[hidden] { display: none !important; }
 
 /* ==========================================
