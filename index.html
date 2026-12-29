@@ -129,6 +129,10 @@
         <button type="button" class="btn secondary" id="accountRefresh" hidden>Atualizar</button>
         <button type="button" class="btn secondary" id="accountLogout" hidden>Sair</button>
       </div>
+      <div class="account-rights">
+        <a id="policyLink" href="./privacy.html" target="_blank" rel="noopener noreferrer">Política de privacidade</a>
+        <button type="button" id="accountDelete" hidden>Excluir minha conta</button>
+      </div>
     </section>
     <h3>O que você pode fazer</h3>
     <div class="home-feature-grid">
@@ -435,6 +439,10 @@
 <input id="galeria" class="visually-hidden-input" type="file" multiple accept=".jpg,.jpeg,.png,.heic,.heif,.tif,.tiff,.webp,image/jpeg,image/png,image/heic,image/heif,image/tiff,image/webp" aria-label="Imagens da galeria">
 <input id="folderFiles" class="visually-hidden-input" type="file" multiple accept=".jpg,.jpeg,.png,.heic,.heif,.tif,.tiff,.webp,image/jpeg,image/png,image/heic,image/heif,image/tiff,image/webp" webkitdirectory directory aria-label="Escolher pasta de fotos">
 
+<dialog id="policyViewer" aria-label="Política de privacidade">
+  <button type="button" class="btn secondary">Fechar</button>
+  <iframe title="Política de privacidade do PhotoKairos"></iframe>
+</dialog>
 <dialog id="viewer" class="viewer" aria-label="Visualização da foto">
   <button type="button" id="viewerClose" class="icon-btn viewer-close" aria-label="Fechar">✕</button>
   <img id="viewerImg" alt="">

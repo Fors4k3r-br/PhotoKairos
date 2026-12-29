@@ -1230,3 +1230,13 @@ html.capacitor-android .action-inner .btn { min-height: 46px; }
 .where p, .review-quota p { margin:0; }
 .where p + p { margin-top:.6rem; }
 .dialog h3 { max-height:30dvh; overflow:auto; }
+
+.account-rights { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 1rem; border-top:1px solid var(--line); margin-top:14px; padding-top:6px; }
+.account-rights a, .account-rights button { display:inline-flex; align-items:center; min-height:44px; color:var(--primary); font:inherit; font-size:.94rem; font-weight:600; text-decoration:underline; text-underline-offset:.22em; }
+.account-rights button { background:transparent; padding:0; border:0; color:var(--danger); cursor:pointer; }
+.account-rights button:disabled { opacity:.6; }
+#policyViewer { width:min(96vw,920px); height:94vh; height:94dvh; border:0; border-radius:16px; padding:0; color:var(--text); background:var(--surface); }
+#policyViewer[open] { display:flex; flex-direction:column; }
+#policyViewer::backdrop { background:rgba(8,12,22,.65); }
+#policyViewer button { align-self:flex-end; margin:.5rem; }
+#policyViewer iframe { width:100%; min-height:0; flex:1; border:0; }

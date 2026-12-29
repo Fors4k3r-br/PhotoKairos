@@ -19,7 +19,7 @@ import { exportQuota, syncQuota } from '../src/js/account/quota.js';
 import { exchange, getStatus, usage } from '../src/js/account/api.js';
 
 const db = new DatabaseSync(':memory:');
-for (const file of ['0001_initial.sql','0002_google_auth_and_events.sql','0003_reward_intents.sql']) {
+for (const file of ['0001_initial.sql','0002_google_auth_and_events.sql','0003_reward_intents.sql','0004_maintenance.sql']) {
   db.exec(readFileSync(new URL('../worker/migrations/' + file, import.meta.url), 'utf8'));
 }
 const env = {
@@ -158,6 +158,8 @@ try {
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_events WHERE source='demo'").get().n,2);
   console.log('OK: isolamento das sessões, conta autorizada, data, plano, repetição e bônus fixo.');
   await testSSV({db,env,call,worker,session});
+  const {testMaintenance}=await import('./test-maintenance.mjs');
+  await testMaintenance({db,env,call,worker,session,sandbox,demoEnv,login,token});
 } finally {
   globalThis.fetch = original;
   db.close();

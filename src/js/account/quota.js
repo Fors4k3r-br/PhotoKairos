@@ -1,5 +1,5 @@
 import { demo } from './environment.js';
-import { getStatus, usage } from './api.js';
+import { getStatus, usage, explain } from './api.js';
 
 const prefix = demo ? 'photokairos.demo.usage.' : 'photokairos.usage.';
 const keyFor = accountId => prefix + accountId;
@@ -17,7 +17,7 @@ async function settle(session, accountId, action, id) {
   const key = keyFor(accountId);
   try { await send(session, action, id); }
   catch (error) {
-    if (error.status !== 409) throw error;
+    if (error.code !== 'CONFLICT') throw error;
     // Expirada ou já encerrada. Nunca criar um novo débito para esta foto.
   }
   if (localStorage.getItem(key) === action + ':' + id) localStorage.removeItem(key);
@@ -40,7 +40,7 @@ export function exportQuota(session, status, stillConnected) {
     remaining: status.unlimited ? Infinity : status.remainingPhotos,
     async reserve() {
       if (!stillConnected() || Date.now() >= session.expires) throw new Error('Entre novamente para continuar.');
-      if (globalThis.navigator?.onLine === false) throw new Error('Conecte-se à internet para exportar.');
+      if (globalThis.navigator?.onLine === false) throw Object.assign(new Error('Sem internet. Conecte-se para exportar.'),{code:'OFFLINE'});
       const id = crypto.randomUUID();
       try {
         if (localStorage.getItem(key)) throw new Error('Sincronização pendente.');
@@ -59,7 +59,7 @@ export function exportQuota(session, status, stillConnected) {
         }
         return response.unlimited ? null : id;
       } catch (error) {
-        if (error.status === 409) throw Object.assign(new Error('Saldo insuficiente. Atualize a conta antes de continuar.'), { code: 'QUOTA_LIMIT' });
+        if (explain(error,'')) throw error;
         if (error.status === 401) throw new Error('Sessão expirada. Entre novamente.');
         throw new Error('Não foi possível reservar saldo. Confira a conexão e o armazenamento.');
       }
@@ -74,4 +74,8 @@ export function exportQuota(session, status, stillConnected) {
       await settle(session, status.accountId, action, id);
     }
   };
+}
+
+export function clearAccountUsage(id) {
+  if(id) localStorage.removeItem(keyFor(id));
 }

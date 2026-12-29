@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'photokairos-shell-v114';
-const ASSET_CACHE = 'photokairos-assets-v114';
+const SHELL_CACHE = 'photokairos-shell-v115';
+const ASSET_CACHE = 'photokairos-assets-v115';
 
 const SCOPE = new URL(self.registration.scope);
 const BASE_PATH = SCOPE.pathname.endsWith('/') ? SCOPE.pathname : `${SCOPE.pathname}/`;
@@ -29,6 +29,7 @@ self.addEventListener('install', event => {
       try {
         const cache = await caches.open(SHELL_CACHE);
         await cache.add(`${BASE_PATH}index.html`);
+        await Promise.allSettled(['privacy.html','delete-account.html'].map(page=>cache.add(BASE_PATH+page)));
       } catch {}
       await self.skipWaiting();
     })()
@@ -56,6 +57,18 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  if (['privacy.html','delete-account.html'].some(name=>url.pathname===BASE_PATH+name)) {
+    event.respondWith((async()=>{
+      const cache = await caches.open(SHELL_CACHE);
+      const key = url.origin + url.pathname;
+      try {
+        const fresh = await fetch(req,{cache:'no-store'});
+        if (fresh.ok) await cache.put(key,fresh.clone());
+        return fresh;
+      } catch { return (await cache.match(key)) || Response.error(); }
+    })());
+    return;
+  }
   if (req.mode === 'navigate' || isNetworkFirstPath(url.pathname)) {
     event.respondWith(
       (async () => {

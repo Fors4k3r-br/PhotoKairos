@@ -55,7 +55,7 @@ async function verify({apk=false,free=false,folder=false,source='files',mode='co
     confirmDialog:async()=>{effects.push('substituir');return false;},
     reviewSequence:0,$:()=>({}),setKeepScreenOn:async()=>{effects.push('exportar');throw stop;}
   };
-  const flag=app.match(/const requiresCopyFolder = [^;]+;/)[0].replace('import.meta.env.VITE_ANDROID_PRO',JSON.stringify(String(build)));
+  const flag=app.match(/const androidPackage = [^;]+;\s*const requiresCopyFolder = [^;]+;\s*const requiresProLicense = [^;]+;/)[0].replace('import.meta.env.VITE_ANDROID_PRO',JSON.stringify(String(build)));
   try {
     await runInNewContext(flag+'\n'+extract('missingCopyFolder')+'\nasync '+extract('runExport')+'\nrunExport()',context);
   } catch(e) { if (e!==stop) throw e; }

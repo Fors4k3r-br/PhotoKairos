@@ -1,3 +1,5 @@
+import { APP_VERSION, APP_BUILD } from '../../changelog.js';
+import { scheduled, setEdition } from './maintenance.js';
 import { intent, callback, REWARD_WARNING_AT, unit, day } from './ssv.js';
 const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const SESSION_ISSUER = 'photokairos-api';
@@ -71,7 +73,7 @@ async function verifyGoogleIdToken(token, env) {
   if (!['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss)) throw new Error('Emissor do token Google inválido.');
   if (!Number.isFinite(claims.exp) || claims.exp <= now || !Number.isFinite(claims.iat) || claims.iat > now + 60 || (Number.isFinite(claims.nbf) && claims.nbf > now + 60)) throw new Error('Token Google expirado ou com data inválida.');
   if (!claims.sub || !claims.email || claims.email_verified !== true) throw new Error('A conta Google precisa ter e-mail verificado.');
-  return { googleSub: String(claims.sub), email: String(claims.email).toLowerCase(), name: String(claims.name || '').slice(0, 160) };
+  return { googleIssued:claims.iat, googleSub: String(claims.sub), email: String(claims.email).toLowerCase(), name: String(claims.name || '').slice(0, 160) };
 }
 
 async function hmacKey(secret) {
@@ -79,9 +81,9 @@ async function hmacKey(secret) {
   return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
-async function issueSession(userId, env) {
+async function issueSession(userId, env, googleIssued) {
   const now = Math.floor(Date.now() / 1000);
-  const payload = { iss: SESSION_ISSUER, sub: userId, iat: now, exp: now + SESSION_TTL_SECONDS };
+  const payload = { iss: SESSION_ISSUER, sub: userId, googleIssued, iat: now, exp: now + SESSION_TTL_SECONDS };
   const head = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const body = base64UrlEncode(JSON.stringify(payload));
   const unsigned = `${head}.${body}`;
@@ -99,7 +101,7 @@ async function authenticate(request, env) {
     const now = Math.floor(Date.now() / 1000);
     if (payload.iss !== SESSION_ISSUER || typeof payload.sub !== 'string' || !payload.sub || !Number.isFinite(payload.iat) || !Number.isFinite(payload.exp) || payload.iat > now + 60 || payload.exp <= now || payload.exp <= payload.iat) return null;
     const valid = await crypto.subtle.verify('HMAC', await hmacKey(env.SESSION_SECRET), base64UrlDecode(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
-    return valid ? String(payload.sub) : null;
+    return valid ? {id:payload.sub,issued:payload.googleIssued} : null;
   } catch { return null; }
 }
 
@@ -125,21 +127,18 @@ async function handleGoogleLogin(request, env) {
   if (!body?.idToken) return json({ error: 'missing-google-id-token' }, 400);
   let identity;
   try { identity = await verifyGoogleIdToken(body.idToken, env); }
-  catch (error) { return json({ error: 'google-auth-failed', message: error.message }, 401); }
+  catch (error) { return json({ error: 'google-auth-failed' }, 401); }
 
   if (env.demoOnly && (!env.DEMO_EMAIL || identity.email !== env.DEMO_EMAIL.trim().toLowerCase()))
     return json({ error: 'demo-forbidden' }, 403);
-  const adminEmails = String(env.PRO_ADMIN_EMAILS || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
-  const initialEdition = adminEmails.includes(identity.email) ? 'pro' : 'free';
+  // A edição vem do D1. Voltar a entrar nunca desfaz um rebaixamento.
+  const initialEdition = 'free';
   await env.DB.prepare(`INSERT INTO users (id, google_sub, email, display_name, edition, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     ON CONFLICT(google_sub) DO UPDATE SET email=excluded.email, display_name=excluded.display_name, updated_at=CURRENT_TIMESTAMP`)
     .bind(crypto.randomUUID(), identity.googleSub, identity.email, identity.name, initialEdition).run();
-  if (initialEdition === 'pro') {
-    await env.DB.prepare(`UPDATE users SET edition='pro', updated_at=CURRENT_TIMESTAMP WHERE google_sub=?`).bind(identity.googleSub).run();
-  }
   const user = await env.DB.prepare('SELECT id, email, display_name, edition FROM users WHERE google_sub=?').bind(identity.googleSub).first();
-  const session = await issueSession(user.id, env);
+  const session = await issueSession(user.id, env, identity.googleIssued);
   return json({ sessionToken: session, expiresIn: SESSION_TTL_SECONDS, user: { id: user.id, email: user.email, name: user.display_name, edition: user.edition } });
 }
 
@@ -219,11 +218,31 @@ async function handleConsume(userId, request, env, action) {
 async function route(request, env, demo) {
   const url = new URL(request.url);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(request, env) });
-  if (url.pathname === '/api/health' && request.method === 'GET') return json({ ok: true, service: 'photokairos-api' });
+  if (url.pathname === '/api/health' && request.method === 'GET') return json({
+    ok:true, service:demo?'photokairos-demo':'photokairos-api',
+    environment:demo?'demo':'production', version:APP_VERSION, build:APP_BUILD
+  });
+  if (url.pathname === '/api/admin/set-edition') {
+    if (demo || request.method!=='POST' || request.headers.has('origin')) return json({error:'not-found'},404);
+    return setEdition(request,env,json);
+  }
   if (url.pathname === '/api/auth/google' && request.method === 'POST') return handleGoogleLogin(request, env);
   if (!demo && url.pathname === '/api/reward/ssv' && request.method === 'GET') return callback(url,env);
-  const userId = await authenticate(request, env);
+  const auth = await authenticate(request, env);
+  const userId = auth?.id;
   if (!userId) return json({ error: 'unauthorized' }, 401);
+  if (url.pathname === '/api/account/delete' && request.method === 'POST') {
+    if (!Number.isFinite(auth.issued) || Date.now()/1000 - auth.issued > 600) return json({error:'recent-login-required'},403);
+    const body=await request.json().catch(()=>null);
+    if (body?.confirm!=='DELETE' || Object.keys(body).length!==1) return json({error:'confirmation-required'},400);
+    // Foreign keys remove the account's child records in the same statement.
+    const removed=await env.DB.prepare('DELETE FROM users WHERE id=? RETURNING id').bind(userId).first();
+    if (!removed) return json({error:'unauthorized'},401);
+    console.log(JSON.stringify({event:'account_deleted'}));
+    return json({ok:true});
+  }
+  if (!await env.DB.prepare('SELECT 1 FROM users WHERE id=?').bind(userId).first())
+    return json({error:'unauthorized'},401);
   if (url.pathname === '/api/status' && request.method === 'GET') return handleStatus(userId, env, demo, url.searchParams.get('operationId'));
   if (!demo && url.pathname === '/api/reward/intent' && request.method === 'POST') return intent(env,userId);
   if (demo && url.pathname === '/api/demo/reward' && request.method === 'POST')
@@ -242,14 +261,24 @@ export function createWorker(demo = null) {
       if (origin && !allowed.includes('*') && !allowed.includes(origin)) return json({ error: 'origin-not-allowed' }, 403);
       try {
         const response = await route(request, env, demo);
+        const status=response.status;
+        const path=new URL(request.url).pathname;
+        const ssv=path==='/api/reward/ssv';
+        if(status===401 || status===409 || (ssv && status>=400) || status>=500) {
+          const reason=await response.clone().json().catch(()=>null);
+          const event=ssv?'ssv_rejected':status===401?'authentication_failed':
+            reason?.error==='daily-quota-exceeded'?'quota_exhausted':
+            status===409?'operation_conflict':'service_failure';
+          console.warn(JSON.stringify({event,status,environment:demo?'demo':'production'}));
+        }
         const merged = new Headers(response.headers);
         for (const [key, value] of Object.entries(headers)) merged.set(key, value);
         return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
       } catch (error) {
-        console.error('[PhotoKairos API]', error);
+        console.error(JSON.stringify({event:new URL(request.url).pathname==='/api/reward/ssv'?'ssv_failure':'internal_error',status:500}));
         return json({ error: 'internal-error' }, 500, headers);
       }
     }
   };
 }
-export default createWorker();
+export default { ...createWorker(), scheduled };

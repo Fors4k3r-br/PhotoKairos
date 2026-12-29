@@ -1,3 +1,4 @@
+import { scheduled } from './maintenance.js';
 // Entrada exclusiva de demonstração. O SDK local não comprova uma exibição via SSV.
 import { createWorker } from './index.js';
 
@@ -26,6 +27,10 @@ async function reward(request, env, userId, today) {
 }
 const worker = createWorker(reward);
 export default {
+  scheduled(event,env) {
+    if(!env.DEMO_DB || env.DB) throw new Error('invalid_demo_binding');
+    return scheduled(event,{DB:env.DEMO_DB,CLEANUP_MODE:env.CLEANUP_MODE});
+  },
   fetch(request, env) {
     if (!env.DEMO_DB || env.DB || !env.DEMO_EMAIL?.trim() || !env.DEMO_SESSION_SECRET || env.DEMO_SESSION_SECRET.length < 32)
       return new Response(null, {status:503});

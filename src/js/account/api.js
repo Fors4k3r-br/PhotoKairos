@@ -1,6 +1,21 @@
 import { demo } from './environment.js';
 const API = demo ? 'https://photokairos-demo.appsbyfors4k3r.workers.dev' : 'https://photokairos-api.appsbyfors4k3r.workers.dev';
 
+const messages={
+  OFFLINE:'Sem internet. Reconecte-se para consultar a conta e o saldo.',
+  NETWORK_ERROR:'Não foi possível acessar o servidor. Verifique a conexão e tente novamente.',
+  TIMEOUT:'O servidor demorou para responder. Tente novamente em alguns instantes.',
+  UNAVAILABLE:'Serviço temporariamente indisponível. Tente novamente mais tarde.',
+  QUOTA_LIMIT:'Saldo insuficiente. Atualize a conta antes de continuar.',
+  CONFLICT:'Não foi possível confirmar a operação. Atualize o saldo antes de continuar.',
+  RECENT_LOGIN:'Por segurança, saia e entre novamente com Google. Solicite a exclusão em até 10 minutos.',
+  FORBIDDEN:'Acesso não autorizado. Confira sua conta e o ambiente selecionado.'
+};
+function failure(code,status) {
+  return Object.assign(new Error(messages[code] || 'Falha na API'),{code,status});
+}
+export function explain(error,fallback) { return messages[error?.code] || fallback; }
+
 async function request(path, options) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
@@ -9,8 +24,20 @@ async function request(path, options) {
       ...options, signal: controller.signal, redirect: 'error',
       cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer'
     });
-    if (!response.ok) throw Object.assign(new Error('Falha na API'), { status: response.status });
+    if (!response.ok) {
+      const status=response.status;
+      const detail=await response.json().catch(()=>null);
+      if ([403,409].includes(status) && detail?.error==='daily-quota-exceeded') throw failure('QUOTA_LIMIT',status);
+      if (status===403 && detail?.error==='recent-login-required') throw failure('RECENT_LOGIN',status);
+      throw failure(status===409?'CONFLICT':status===403?'FORBIDDEN':
+        status>=500 || status===429?'UNAVAILABLE':'API_ERROR',status);
+    }
     return await response.json();
+  } catch(error) {
+    if(error.status) throw error;
+    if(controller.signal.aborted || error.name==='AbortError') throw failure('TIMEOUT');
+    if(error instanceof SyntaxError) throw failure('UNAVAILABLE');
+    throw failure(globalThis.navigator?.onLine===false?'OFFLINE':'NETWORK_ERROR');
   } finally {
     clearTimeout(timer);
   }
@@ -82,4 +109,12 @@ export async function confirmReward(session,id,valid,wait=ms=>new Promise(resolv
     if (status.creditedDate) return status;
   }
   throw Object.assign(new Error('Confirmação pendente'),{code:'pending'});
+}
+
+export async function deleteAccount(session) {
+  const result=await request('/api/account/delete',{
+    method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},
+    body:JSON.stringify({confirm:'DELETE'})
+  });
+  if(result?.ok!==true) throw failure('UNAVAILABLE');
 }

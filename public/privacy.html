@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Política de Privacidade — PhotoKairos</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --border: #e2e8f0;
+      --btn-bg: #f1f5f9;
+      --btn-active-bg: #2563eb;
+      --btn-active-text: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #60a5fa;
+        --border: #334155;
+        --btn-bg: #0f172a;
+        --btn-active-bg: #60a5fa;
+        --btn-active-text: #0f172a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+    }
+    .header-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.8rem;
+      line-height: 1.25;
+      flex: 1;
+      min-width: 240px;
+    }
+    .lang-switch {
+      display: inline-flex;
+      background: var(--btn-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .lang-btn.active {
+      background: var(--btn-active-bg);
+      color: var(--btn-active-text);
+    }
+    .lang-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .updated {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-top: 0;
+      margin-bottom: 24px;
+    }
+    h2 {
+      font-size: 1.25rem;
+      margin-top: 28px;
+      margin-bottom: 10px;
+      color: var(--accent);
+    }
+    p, li {
+      font-size: 0.98rem;
+    }
+    ul {
+      padding-left: 20px;
+    }
+    li {
+      margin-bottom: 6px;
+    }
+    .highlight {
+      background: rgba(37, 99, 235, 0.08);
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 18px 0;
+    }
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    footer {
+      margin-top: 36px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 0.88rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    [data-lang] {
+      display: none;
+    }
+    html[lang="pt-BR"] [data-lang="pt"],
+    html[lang="en"] [data-lang="en"] {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <div class="header-bar">
+      <h1 id="page-title">Política de Privacidade — PhotoKairos</h1>
+      <div class="lang-switch" role="group" aria-label="Idioma / Language">
+        <button type="button" class="lang-btn active" data-set-lang="pt" aria-pressed="true">PT</button>
+        <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+      </div>
+    </div>
+
+    <!-- PORTUGUÊS (PADRÃO) -->
+    <section data-lang="pt">
+      <p class="updated"><strong>Última atualização:</strong> 28 de dezembro de 2026</p>
+      <p>Esta política explica como <strong>Adailton Cavenaghi</strong>, controlador dos dados do PhotoKairos, trata informações nas versões Android Free, Android Pro e Web/Desktop PWA. O contato é <a href="mailto:appsbyfors4k3r@gmail.com">appsbyfors4k3r@gmail.com</a>.</p>
+      <div class="highlight"><strong>Privacidade das suas fotos</strong><p>O PhotoKairos processa as imagens no aparelho ou navegador. O aplicativo não envia automaticamente fotos nem coordenadas EXIF à nossa API. Anexar fotos ao diagnóstico cria um arquivo local. Compartilhá-lo é uma ação separada, sob seu controle.</p></div>
+      <h2>1. Conta, licença e créditos</h2>
+      <p>Ao entrar com Google, você envia à nossa API uma credencial para verificação. Recebemos seu identificador Google, e-mail verificado e nome de exibição. O primeiro login cria uma conta PhotoKairos. Não recebemos sua senha Google.</p>
+      <p>O APK Free exige login e internet para exportar. O APK Pro também exige licença Pro. Durante os testes, a exportação comum na web é ilimitada. A sessão completa em ZIP exige licença Pro. A demonstração usa banco e saldo separados.</p>
+      <p>Registramos o plano, datas, quantidades, identificadores e estados das operações de cota. Para recompensas, registramos também a unidade de anúncio, horários e identificadores de intenção e transação. São usados para validar créditos e impedir duplicações. Os créditos expiram à meia-noite de Brasília e não são cumulativos.</p>
+      <h2>2. Acesso às fotos no Android</h2>
+      <ul><li><strong>Imagens e arquivos.</strong> O Android pode oferecer acesso total ou parcial à biblioteca. Em versões antigas pode solicitar leitura do armazenamento. Você pode selecionar arquivos e conceder acesso às pastas de origem e destino.</li>
+      <li><strong>Localização das mídias.</strong> O acesso permite ler e preservar o GPS já gravado nas fotos. Não rastreamos a posição atual do aparelho. O sistema ou provedor pode ocultar metadados.</li>
+      <li><strong>Internet.</strong> Utilizada para autenticação, licença, cota, anúncios e recursos web. Você pode rever permissões de mídia nas configurações do Android.</li></ul>
+      <h2>3. Armazenamento e segurança</h2>
+      <p>Usamos HTTPS para comunicação com os serviços. O servidor assina o token da sessão, válido por até 30 dias. Quando disponível, o IndexedDB armazena a sessão cifrada com AES-GCM. Também usamos armazenamento local para preferências e operações pendentes, cache do PWA, cópias temporárias no OPFS ou IndexedDB e cópias de recuperação ao substituir originais.</p>
+      <p>Alguns arquivos temporários podem permanecer após uma interrupção. Evite limpar dados locais antes de recuperar originais pendentes. Sair encerra a sessão salva neste dispositivo. Isso não exclui sua conta.</p>
+      <h2>4. Sessão completa em ZIP — Pro</h2>
+      <p>O ZIP reúne as fotos como recebidas, inclusive os metadados disponíveis, grupos, ordem, datas e regras de nomes. Não tem senha nem criptografia própria. Guarde-o em local seguro. Não mantemos cópia no servidor. Se escolher um destino em nuvem, o provedor poderá sincronizar os arquivos conforme as políticas dele.</p>
+      <h2>5. Diagnóstico opcional</h2>
+      <p>O relatório técnico pode incluir nomes de arquivos, horários, plataforma, navegador, avisos e falhas. O sistema filtra campos de coordenadas GPS, latitude, longitude e altitude dos registros técnicos. Confira o conteúdo antes de compartilhá-lo.</p>
+      <p>Somente com sua autorização específica o ZIP de diagnóstico inclui originais disponíveis, sem alteração e possivelmente com GPS, EXIF, data e horário. É possível gerar o relatório sem fotos. Só recebemos esses arquivos se você decidir enviá-los. Usamos os anexos enviados para investigar o problema e responder ao atendimento.</p>
+      <h2>6. Publicidade e preferências — Android Free</h2>
+      <p>Assistir a vídeos recompensados é opcional. Em produção, a confirmação do AdMob é verificada pelo servidor (SSV) usando um identificador de operação. Na demonstração, os anúncios são de teste. A edição Pro não exibe anúncios.</p>
+      <p>O SDK Google Mobile Ads pode coletar e compartilhar automaticamente endereço IP (inclusive para estimar a localização aproximada), interações com o app e anúncios, dados de falhas e desempenho e identificadores como o ID de publicidade e o App Set ID. Isso atende à publicidade, análise e prevenção de fraudes. Quando aplicável, o Google apresenta opções de consentimento (UMP). Use <strong>Privacidade dos anúncios</strong> em Minha conta quando disponível.</p>
+      <h2>7. Prestadores e transferências internacionais</h2>
+      <p>Não vendemos nem alugamos dados pessoais. Os seguintes serviços podem tratar dados técnicos ou de conta, inclusive fora do Brasil. Aplicam-se as salvaguardas exigidas para as transferências internacionais cabíveis.</p>
+      <ul><li><a href="https://policies.google.com/privacy?hl=pt-BR">Google</a> — login, anúncios na versão Free e e-mail de suporte.</li><li><a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> — Workers, banco D1, segurança e processamento de solicitações da API.</li><li><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Pages</a> — hospeda a versão web e registra IPs de visitantes para segurança.</li></ul>
+      <h2>8. Finalidades, bases legais e retenção</h2>
+      <p>Tratamos dados para prestar o serviço solicitado e executar o contrato (conta, licença e cotas), para atender obrigações legais e, conforme aplicável, por legítimo interesse em proteger o serviço e prevenir fraudes, respeitando seus direitos. Quando o consentimento for necessário, será solicitado para a finalidade específica. Ler esta política não autoriza automaticamente usos opcionais.</p>
+      <p>A conta e o histórico de alterações de licença ficam vinculados enquanto ela existir. Logs técnicos de falhas apoiam segurança e diagnóstico. O suporte conserva as mensagens e anexos pelo tempo necessário ao atendimento e a eventuais obrigações legais.</p>
+      <p>A rotina de limpeza prevê 60 dias para cotas e uso, 90 dias para eventos de recompensa, 30 dias após expiração para intenções sem crédito e 180 dias para intenções creditadas e transações vinculadas. Esses prazos são critérios de elegibilidade. A remoção depende da ativação da rotina, da execução semanal e da fila de lotes. Em simulação não há exclusão automática. Podemos reter dados quando exigido ou permitido por lei.</p>
+      <h2>9. Direitos e exclusão da conta</h2>
+      <p>Você pode solicitar confirmação de tratamento, acesso, correção, informações sobre compartilhamento, portabilidade, anonimização, bloqueio ou eliminação nos casos aplicáveis, revogar consentimento, apresentar oposição e peticionar à ANPD. Entre em contato pelo e-mail abaixo. Podemos verificar sua identidade para proteger a conta.</p>
+      <p>Em <strong>Minha conta → Excluir minha conta</strong>, confirme a exclusão. Para solicitar sem o aplicativo, consulte <a href="./delete-account.html">Excluir conta e dados</a>. Essa ação não exclui sua conta Google nem arquivos locais.</p>
+      <h2>10. Crianças e adolescentes</h2><p>O PhotoKairos não se dirige a menores de 13 anos. Se acreditar que uma criança forneceu dados indevidamente, entre em contato para análise e providências.</p>
+      <h2>11. Atualizações e contato</h2><p>Publicaremos mudanças nesta página com a data de atualização. Para dúvidas ou exercício dos seus direitos, escreva a Adailton Cavenaghi em <a href="mailto:appsbyfors4k3r@gmail.com">appsbyfors4k3r@gmail.com</a>.</p>
+      <footer>
+        &copy; 2026 PhotoKairos — Adailton Cavenaghi. Todos os direitos reservados.
+      </footer>
+    </section>
+
+    <!-- ENGLISH -->
+    <section data-lang="en">
+      <p class="updated"><strong>Last updated:</strong> December 28, 2026</p>
+      <p>This notice explains how <strong>Adailton Cavenaghi</strong>, the data controller for PhotoKairos, processes information in Android Free, Android Pro and Web/Desktop PWA. Contact <a href="mailto:appsbyfors4k3r@gmail.com">appsbyfors4k3r@gmail.com</a>.</p>
+      <div class="highlight"><strong>Photo privacy</strong><p>PhotoKairos processes images on your device or in your browser. The app does not automatically send photos or EXIF coordinates to our API. Attaching photos to a diagnostic report creates a local file. Sharing it is a separate action you control.</p></div>
+      <h2>1. Account, license and credits</h2>
+      <p>Signing in with Google sends a credential to our API for verification. We receive your Google identifier, verified email address and display name. Your first sign-in creates a PhotoKairos account. We never receive your Google password.</p>
+      <p>Android Free requires sign-in and internet access to export. Android Pro also requires a Pro license. Regular web exports are unlimited during testing. Full ZIP sessions require a Pro license. The demo uses a separate database and balance.</p>
+      <p>We record your plan, dates, counts, operation IDs and quota operation states. For rewards, we also store the ad unit, timestamps, intent IDs and transaction IDs to validate credits and prevent duplicates. Credits expire at midnight Brasília time and do not roll over.</p>
+      <h2>2. Photo access on Android</h2>
+      <ul><li><strong>Images and files.</strong> Android may offer full or selected library access. Older versions may request storage read access. You can select files and grant access to source and destination folders.</li>
+      <li><strong>Media location.</strong> This permission lets us read and preserve GPS data already in photos. We do not track your current device location. Your system or provider may hide metadata.</li>
+      <li><strong>Internet.</strong> Used for authentication, licenses, quotas, ads and web resources. Review media permissions in Android settings.</li></ul>
+      <h2>3. Storage and security</h2>
+      <p>Service communications use HTTPS. The server signs a session token valid for up to 30 days. When available, IndexedDB stores the session encrypted with AES-GCM. We also use local storage for preferences and pending operations, PWA caches, temporary OPFS or IndexedDB copies and recovery backups when replacing originals.</p>
+      <p>Temporary files may remain after an interruption. Avoid clearing local data before recovering pending originals. Signing out clears the saved session on this device. It does not delete your account.</p>
+      <h2>4. Full ZIP session — Pro</h2>
+      <p>The ZIP contains photos as received, including available metadata, groups, order, dates and naming rules. It has no built-in password or encryption. Store it securely. We keep no server copy. If you choose a cloud destination, your provider may sync files under its own policies.</p>
+      <h2>5. Optional diagnostics</h2>
+      <p>Technical reports may include filenames, timestamps, platform, browser, warnings and errors. The app filters GPS coordinate, latitude, longitude and altitude fields from technical records. Check the contents before sharing.</p>
+      <p>Only with your specific permission will the diagnostic ZIP include available originals, unchanged and potentially containing GPS, EXIF, date and time. You can generate the report without photos. We receive the files only if you send them. We use submitted attachments to investigate your issue and provide support.</p>
+      <h2>6. Ads and preferences — Android Free</h2>
+      <p>Rewarded videos are optional. In production, the server verifies AdMob confirmation (SSV) using an operation ID. Demo ads are test ads. Pro has no ads.</p>
+      <p>The Google Mobile Ads SDK may automatically collect and share IP addresses (including to estimate approximate location), app and ad interactions, crash and performance data and identifiers such as the advertising ID and App Set ID. This supports advertising, analytics and fraud prevention. Where applicable, Google presents consent choices (UMP). Use <strong>Ad privacy</strong> in My account when available.</p>
+      <h2>7. Providers and international transfers</h2>
+      <p>We do not sell or rent personal data. These providers may process technical or account data outside Brazil. Applicable international transfer safeguards must be observed.</p>
+      <ul><li><a href="https://policies.google.com/privacy">Google</a> — authentication, Free ads and support email.</li><li><a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> — Workers, D1 database, security and API requests.</li><li><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Pages</a> — web hosting and visitor IP logging for security.</li></ul>
+      <h2>8. Purposes, legal bases and retention</h2>
+      <p>We process data to provide requested services and perform our contract (account, license and quotas), meet legal obligations and, where applicable, pursue legitimate interests in service security and fraud prevention while respecting your rights. Where required, consent is requested for a specific purpose. Reading this notice does not automatically authorize optional uses.</p>
+      <p>Account details and license changes are linked to your account for its lifetime. Technical failure logs support security and troubleshooting. Support correspondence and attachments are kept as needed for your request and any legal obligations.</p>
+      <p>Cleanup targets quota and usage records after 60 days, reward events after 90 days, unused intents 30 days after expiration, and credited intents and related transactions after 180 days. These are eligibility thresholds. Removal depends on activation, weekly runs and batch backlogs. Simulation does not delete records. We may retain data where required or allowed by law.</p>
+      <h2>9. Rights and account deletion</h2>
+      <p>You may request confirmation of processing, access, correction, information on sharing, portability, anonymization, restriction or erasure where applicable, withdraw consent, object and petition Brazil’s ANPD. Contact us by email below. We may verify your identity to protect your account.</p>
+      <p>Confirm deletion under <strong>My account → Delete my account</strong>. To submit a request without the app, see <a href="./delete-account.html?lang=en">Delete account and data</a>. This does not delete your Google account or local files.</p>
+      <h2>10. Children and teenagers</h2><p>PhotoKairos is not directed at children under 13. If you believe a child has provided data inappropriately, contact us for review and action.</p>
+      <h2>11. Updates and contact</h2><p>Changes will be published here with the updated date. For questions or rights requests, contact Adailton Cavenaghi at <a href="mailto:appsbyfors4k3r@gmail.com">appsbyfors4k3r@gmail.com</a>.</p>
+      <footer>
+        &copy; 2026 PhotoKairos — Adailton Cavenaghi. All rights reserved.
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const titles = {
+        pt: 'Política de Privacidade — PhotoKairos',
+        en: 'Privacy Policy — PhotoKairos'
+      };
+      const htmlLang = {
+        pt: 'pt-BR',
+        en: 'en'
+      };
+      const titleEl = document.getElementById('page-title');
+      const buttons = document.querySelectorAll('[data-set-lang]');
+
+      function setLanguage(lang) {
+        const selected = lang === 'en' ? 'en' : 'pt';
+        document.documentElement.lang = htmlLang[selected];
+        document.title = titles[selected];
+        titleEl.textContent = titles[selected];
+        buttons.forEach(btn => {
+          const isActive = btn.getAttribute('data-set-lang') === selected;
+          btn.classList.toggle('active', isActive);
+          btn.setAttribute('aria-pressed', String(isActive));
+        });
+      }
+
+      buttons.forEach(btn => {
+        btn.addEventListener('click', () => setLanguage(btn.getAttribute('data-set-lang')));
+      });
+    })();
+  </script>
+</body>
+</html>

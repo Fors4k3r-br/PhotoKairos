@@ -1,7 +1,15 @@
-export const APP_VERSION = '0.7.14';
-export const APP_BUILD = 114;
+export const APP_VERSION = '0.7.15';
+export const APP_BUILD = 115;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.15', build: 115, date: '2026-12-28',
+    changes: [
+      'A conta atualiza o saldo ao voltar à janela do navegador. Os avisos distinguem falhas de rede, conflitos e falta de créditos.',
+      'Minha conta inclui a política bilíngue e a opção de excluir a conta. A licença Pro e o destino das cópias são verificados de forma independente.',
+      'A API identifica ambiente e versão, registra falhas e permite administrar licenças com histórico e programar a limpeza de registros antigos.'
+    ]
+  },
   {
     version: '0.7.14', build: 114, date: '2026-12-28',
     changes: [

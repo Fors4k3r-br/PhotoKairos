@@ -1,3 +1,4 @@
+import { explain as accountError } from './js/account/api.js';
 import { messageBody, emphasize, installMessageLayout, layoutActions } from './js/messages.js';
 import {packSession,unpackSession} from './js/sessionZip.js';
 import { snapshot } from './js/photoSession.js';
@@ -116,7 +117,9 @@ let pwaBackNavigation = null;
 const NEW_SESSION_RELOAD_KEY = 'photokairos:activate-photos-after-reload';
 
 let destinationHandle = null;
-const requiresCopyFolder = isNativeAndroid || import.meta.env.VITE_ANDROID_PRO === 'true';
+const androidPackage = isNativeAndroid || import.meta.env.VITE_ANDROID_PRO === 'true';
+const requiresCopyFolder = androidPackage;
+const requiresProLicense = androidPackage && !isFreeEdition();
 
 function missingCopyFolder() {
   if (!requiresCopyFolder || state.mode !== 'copy' || destinationHandle) return false;
@@ -696,7 +699,7 @@ function installBackNavigation() {
     if (typeof appPlugin?.addListener === 'function') {
       Promise.resolve(appPlugin.addListener('backButton', () => {
         const dialog = document.querySelector('dialog[open]');
-        if (dialog && (dialog.id==='confirmDialog' || processingPhotos())) {
+        if (dialog && (dialog.id==='policyViewer' || dialog.id==='confirmDialog' || processingPhotos())) {
           dialog.close('cancel');
           return;
         }
@@ -3523,8 +3526,8 @@ async function refreshReviewQuota(count) {
       };
       box.append(add);
     }
-  } catch {
-    if (seq === reviewSequence) box.textContent = 'Saldo indisponível. Confira a conexão e atualize Minha conta.';
+  } catch (error) {
+    if (seq === reviewSequence) box.textContent = accountError(error,'Saldo indisponível. Confira a conexão e atualize Minha conta.');
   }
 }
 
@@ -4758,7 +4761,7 @@ async function runExport() {
   const pendingCount = pendingItems.filter(item => !state.gpsReplaceExcludedIds.has(item.id)).length;
   let allowedBatchCount = pendingCount;
   let quota = null;
-  if (pendingCount && !isFreeEdition() && requiresCopyFolder) {
+  if (pendingCount && requiresProLicense) {
     if (missingCopyFolder()) return;
     try { await account.authorizePro(); }
     catch (error) { toast(error.message, 'error'); return; }
@@ -5427,3 +5430,14 @@ function installSessions() {
   };
 }
 installSessions();
+
+// Abrir a cópia instalada no WebView sem perder a fila da sessão.
+if (isNativeAndroid) {
+  const viewer = $('#policyViewer');
+  $('#policyLink').onclick = event => {
+    event.preventDefault();
+    $('iframe',viewer).src = event.currentTarget.href;
+    viewer.showModal();
+  };
+  $('button',viewer).onclick = () => viewer.close();
+}

@@ -1,3 +1,6 @@
+import {installResume} from './resume.js';
+import {deleteAccount,explain} from './api.js';
+import {clearAccountUsage} from './quota.js';
 import { messageBody } from '../messages.js';
 import { accountStore, demo } from './environment.js';
 import { exportQuota, syncQuota } from './quota.js';
@@ -44,8 +47,11 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(accountStore) : null;
   let session = null, busy = false, transient = false, generation = 0, timer, lastSync = 0;
 
+  const remove=el('accountDelete');
+  let deleting=false, lastAttempt=0, accountId=null;
   const enabled = android && free;
   function observeStatus(result) {
+    accountId=result.accountId;
     eligible = !result.unlimited && (demo || (!!result.rewardUnit && result.rewardUnit === getRewardedAdUnitId()));
   }
   const add = el('addCredits'), privacy = el('adPrivacy');
@@ -58,7 +64,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   };
   add.onclick = () => earn();
   async function earn({ count = 0, pending = false } = {}) {
-    if (!enabled || playing || !session || !eligible) return false;
+    if (!enabled || deleting || playing || !session || !eligible) return false;
     playing = true;
     const current = session;
     const valid = () => current === session && current.expires > Date.now();
@@ -98,7 +104,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       });
     } catch (error) {
       if (valid()) toast(
-        'Não foi possível confirmar a recompensa. Atualize o saldo em Minha conta antes de assistir novamente.', 'warn', 5500);
+        explain(error,'Não foi possível confirmar a recompensa. Atualize o saldo em Minha conta antes de assistir novamente.'), 'warn', 5500);
       return false;
     } finally {
       playing = false;
@@ -109,8 +115,10 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   function render(note = '') {
     if (!session) eligible = false;
     add.hidden = !enabled || !session || !eligible;
-    add.disabled = playing;
-    logout.disabled = privacy.disabled = playing;
+    remove.hidden=!session;
+    remove.disabled=busy || playing || deleting;
+    add.disabled = playing || deleting;
+    logout.disabled = privacy.disabled = playing || deleting;
     privacy.hidden = !enabled || !hasRequiredPrivacyOptions();
     profile.textContent = session ? [session.name, session.email].filter(Boolean).join(' · ') : 'Entre para consultar sua licença e seus créditos em outros dispositivos.';
     message.textContent = [note, transient && session ? 'Sessão temporária. Ao fechar ou recarregar, entre novamente.' : ''].filter(Boolean).join(' ');
@@ -137,6 +145,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
     const run = ++generation;
     clearTimeout(timer);
     session = null;
+    accountId=null;
     transient = false;
     busy = true;
     button.replaceChildren();
@@ -160,12 +169,17 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
     render(note);
   }
 
-  async function sync() {
-    if (!session || busy || playing) return;
+  async function sync(silent=false) {
+    if (!session || busy || playing || deleting) return;
     const run = generation;
     busy = true;
-    balance.textContent = '';
-    render('Consultando a conta…');
+    lastAttempt=Date.now();
+    if(silent===true) {
+      remove.disabled=refresh.disabled=true;
+    } else {
+      balance.textContent = '';
+      render('Consultando a conta…');
+    }
     try {
       const result = await (android && free ? syncQuota(session) : getStatus(session));
       if (run !== generation) return;
@@ -178,7 +192,8 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       if (run !== generation) return;
       if ([401, 404].includes(error.status)) return leave(true);
       busy = false;
-      render(error.code === 'UPDATE_API' ? error.message : 'Saldo indisponível. Verifique sua conexão e toque em Atualizar.');
+      render((silent===true && balance.textContent?'Saldo exibido pode estar desatualizado. ':'') +
+        explain(error,error.code==='UPDATE_API'?error.message:'Saldo indisponível. Toque em Atualizar.'));
     }
   }
 
@@ -213,6 +228,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
     const run = ++generation;
     clearTimeout(timer);
     session = null;
+    accountId=null;
     transient = false;
     busy = true;
     render('Verificando sessão…');
@@ -249,16 +265,51 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       login.classList.add('account-retry');
     }
   };
+  remove.onclick=async()=>{
+    if(!session || busy || deleting || playing) return;
+    const current=session, run=generation;
+    deleting=true;
+    render();
+    try {
+      const yes=await confirmDialog({
+        title:'Excluir minha conta do PhotoKairos?',destructive:true,okLabel:'Excluir minha conta',
+        text:current.email+'\n\nVocê perderá a licença vinculada, o saldo e o histórico de uso e recompensas '+
+          (demo?'do ambiente de teste. A conta de produção será mantida.':'do ambiente de produção.')+
+          '\n\nSua conta Google, fotos e arquivos ZIP serão preservados.',
+        callouts:[{tone:'warning',title:'Exclusão permanente',text:'Não é possível desfazer. Se entrar novamente, será criada uma conta Free.'}]
+      });
+      if(!yes || session!==current || run!==generation) return;
+      busy=true;
+      render('Excluindo a conta…');
+      await deleteAccount(current);
+      if(session!==current || run!==generation) return;
+      try { clearAccountUsage(accountId); } catch {}
+      deleting=false;
+      await leave(false);
+      toast('Conta do PhotoKairos excluída.','success');
+    } catch(error) {
+      if(run!==generation) return;
+      if(error.status===401) return await leave(true);
+      busy=false;
+      render(explain(error,'Não foi possível confirmar a exclusão. Confira a conta ou use o canal de atendimento.'));
+    } finally {
+      deleting=false;
+      remove.disabled=busy || playing;
+      logout.disabled=privacy.disabled=add.disabled=playing;
+    }
+  };
   logout.onclick = () => leave();
-  refresh.onclick = sync;
+  refresh.onclick = ()=>sync();
   if (channel) channel.onmessage = restore;
-  window.addEventListener('online', sync);
+  if (!android) installResume({win:window,doc:document,refresh:()=>sync(true),
+    available:()=>!!session && !deleting && !playing,lastAttempt:()=>lastAttempt});
+  else window.addEventListener('online',()=>sync());
   function resume() {
     if (session && !document.hidden && (Date.now() >= session.expires || Date.now() - lastSync > 60000)) sync();
   }
-  document.addEventListener('visibilitychange', resume);
+  if(android) document.addEventListener('visibilitychange',resume);
   new MutationObserver(() => {
-    if (!el('homeSection').hidden && session) sync();
+    if (!el('homeSection').hidden && session && (android || Date.now()-lastAttempt>=10000)) sync(true);
   }).observe(el('homeSection'), { attributes: true, attributeFilter: ['hidden'] });
   const ready = restore();
   return {
@@ -287,7 +338,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
           await leave(true);
           throw new Error('Sessão expirada. Entre novamente em Minha conta.');
         }
-        throw new Error('Não foi possível confirmar a licença Pro. Verifique a conexão e tente novamente.');
+        throw new Error(explain(error,'Não foi possível confirmar a licença Pro. Verifique a conexão e tente novamente.'));
       }
       if (run !== generation || session !== current || !(current.expires > Date.now())) {
         throw new Error('A sessão mudou. Confira Minha conta antes de exportar.');
@@ -312,7 +363,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
           await leave(true);
           throw new Error('Sessão expirada. Entre novamente em Minha conta.');
         }
-        throw new Error('Não foi possível consultar a cota. Verifique a conexão e atualize Minha conta.');
+        throw new Error(explain(error,'Não foi possível consultar a cota. Verifique a conexão e atualize Minha conta.'));
       }
     }
   };
