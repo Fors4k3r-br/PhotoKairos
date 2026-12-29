@@ -56,14 +56,14 @@ Se faltar rede após a gravação, o app interrompe o lote e guarda a ação e o
 
 - Não confiar em `X-User-Id`; a identidade vem da sessão assinada pelo Worker.
 - A sessão é assinada com `SESSION_SECRET`; rotacione-a com planejamento, pois a troca invalida sessões existentes.
-- A cota base é 10 fotos por dia. Bônus serão sempre registrados pelo servidor e associados à data de São Paulo.
+- A cota base é zero. Cada vídeo confirmado libera 10 fotos. Bônus serão sempre registrados pelo servidor e associados à data de São Paulo.
 - Configure regras de rate limiting no Cloudflare antes de disponibilizar publicamente.
 
 ## Ativação do SSV em produção
 
-Preserve o wrangler.toml local e o SESSION_SECRET. Em uma configuração nova substitua SEU_DATABASE_ID pelo ID do D1 de produção. Após backup, confira as migrações com `npx wrangler d1 migrations list photokairos-db --remote`. Se 0001 e 0002 já estiverem aplicadas, aplique as pendentes 0003 e 0004 com `npx wrangler d1 migrations apply photokairos-db --remote`. Não reaplique manualmente as anteriores.
+Preserve o wrangler.toml local e o SESSION_SECRET. Em uma configuração nova substitua SEU_DATABASE_ID pelo ID do D1 de produção. Após backup, confira as migrações com `npx wrangler d1 migrations list photokairos-db --remote`. Se 0001 e 0002 já estiverem aplicadas, aplique as pendentes 0003, 0004 e 0005 com `npx wrangler d1 migrations apply photokairos-db --remote`. Não reaplique manualmente as anteriores.
 
-Defina ADMOB_REWARDED_UNIT_ID_FREE em [vars] com a mesma unidade real completa ca-app-pub-…/… do GitHub. Configure também ADMOB_APP_ID_FREE no GitHub. O Worker não habilita intenções com a unidade de exemplo do Google. Verifique os bindings e o segredo de sessão antes de implantar. Configure a verificação do servidor na unidade recompensada com a URL HTTPS do Worker seguida de /api/reward/ssv, sem query adicional. O campo custom_data é o UUID gerado por anúncio. O valor do bônus é fixo no Worker. REWARD_WARNING_AT é o ponto de aviso ao cliente. Não há teto de vídeos. O saldo não passa para o dia seguinte. Após a 0003 ainda é necessária a 0004 para índices e histórico de licença. Não use a chave da sessão como dado do anúncio.
+Defina ADMOB_REWARDED_UNIT_ID_FREE em [vars] com a mesma unidade real completa ca-app-pub-…/… do GitHub. Configure também ADMOB_APP_ID_FREE no GitHub. O Worker não habilita intenções com a unidade de exemplo do Google. Verifique os bindings e o segredo de sessão antes de implantar. Configure a verificação do servidor na unidade recompensada com a URL HTTPS do Worker seguida de /api/reward/ssv, sem query adicional. O campo custom_data é o UUID gerado por anúncio. O valor do bônus é fixo no Worker. REWARD_WARNING_AT é o ponto de aviso ao cliente. Não há teto de vídeos. O saldo não passa para o dia seguinte. Após a 0003 ainda é necessária a 0004 para índices e histórico de licença e a 0005 para a transição de créditos. Não use a chave da sessão como dado do anúncio.
 
 Confira reward_intents e reward_transactions por operation_id. As duas colunas quota_date distinguem criação e conclusão. A data de recebimento não determina a cota. O callback idêntico recebe 200 sem novo crédito. A chave pública do Google é mantida por até uma hora. A rota demo permanece isolada. O simulador do AdMob sem intenção válida não concede créditos.
 

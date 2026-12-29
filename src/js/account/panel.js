@@ -1,5 +1,6 @@
 import {installResume} from './resume.js';
-import {deleteAccount,explain} from './api.js';
+import {runDeletion,deletionError} from './deletion.js';
+import {explain} from './api.js';
 import {clearAccountUsage} from './quota.js';
 import { messageBody } from '../messages.js';
 import { accountStore, demo } from './environment.js';
@@ -24,13 +25,20 @@ function showBalance(node, result) {
     details.append(term, data);
   };
   const photos = n => n === 1 ? '1 foto' : n + ' fotos';
-  add('Cota diária', photos(result.baseDailyLimit ?? result.dailyLimit - result.bonusPhotos));
-  add('Créditos adicionais', photos(result.bonusPhotos));
+  const base=result.baseDailyLimit ?? result.dailyLimit-result.bonusPhotos;
+  if (base) add('Cota diária', photos(base));
+  add(base?'Créditos adicionais':'Créditos de vídeos', photos(result.bonusPhotos));
   add('Fotos utilizadas', photos(result.usedPhotos ?? result.dailyLimit - result.remainingPhotos - (result.reservedPhotos || 0)));
+  if (result.legacyUsed) add('Já cobertas pela cota anterior', photos(result.legacyUsed));
   if (result.reservedPhotos) add('Em processamento', photos(result.reservedPhotos));
-  add('Saldo disponível', result.remainingPhotos + ' de ' + result.dailyLimit + ' fotos');
-  add('Renovação', 'À meia-noite (Brasília)');
+  add('Saldo disponível', result.dailyLimit ? result.remainingPhotos + ' de ' + result.dailyLimit + ' fotos' : '0 fotos');
+  if (base) add('Renovação', 'À meia-noite (Brasília)');
   node.append(details);
+  if (!base) {
+    const info=document.createElement('p');
+    info.textContent='O saldo Free começa zerado todos os dias. Cada vídeo confirmado libera 10 fotos até a meia-noite de Brasília.';
+    node.append(info);
+  }
   if (result.bonusPhotos > 0) {
     const notice=document.createElement('div');
     messageBody(notice,'',[{tone:'warning',title:'Validade dos créditos',text:expiryMessage}]);
@@ -123,7 +131,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
     profile.textContent = session ? [session.name, session.email].filter(Boolean).join(' · ') : 'Entre para consultar sua licença e seus créditos em outros dispositivos.';
     message.textContent = [note, transient && session ? 'Sessão temporária. Ao fechar ou recarregar, entre novamente.' : ''].filter(Boolean).join(' ');
     login.hidden = !!session;
-    login.disabled = refresh.disabled = busy || playing;
+    login.disabled = refresh.disabled = busy || playing || deleting;
     logout.hidden = refresh.hidden = !session;
     button.hidden = !!session || busy || !button.childElementCount;
     if (!session) balance.textContent = '';
@@ -170,7 +178,8 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   }
 
   async function sync(silent=false) {
-    if (!session || busy || playing || deleting) return;
+    if (!session || playing || deleting) return;
+    if (busy) return 'retry';
     const run = generation;
     busy = true;
     lastAttempt=Date.now();
@@ -194,6 +203,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       busy = false;
       render((silent===true && balance.textContent?'Saldo exibido pode estar desatualizado. ':'') +
         explain(error,error.code==='UPDATE_API'?error.message:'Saldo indisponível. Toque em Atualizar.'));
+      if (['OFFLINE','NETWORK_ERROR','TIMEOUT'].includes(error.code)) return 'retry';
     }
   }
 
@@ -281,29 +291,38 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
       if(!yes || session!==current || run!==generation) return;
       busy=true;
       render('Excluindo a conta…');
-      await deleteAccount(current);
+      const deleted=await runDeletion({android,session:current,ask:confirmDialog,
+        valid:()=>session===current && generation===run});
+      if(!deleted) {
+        if(run===generation) {busy=false;render('Exclusão cancelada. Sua conta foi mantida.');}
+        return;
+      }
       if(session!==current || run!==generation) return;
       try { clearAccountUsage(accountId); } catch {}
       deleting=false;
       await leave(false);
-      toast('Conta do PhotoKairos excluída.','success');
+      await confirmDialog({title:'Conta excluída',text:'Os dados desta conta foram excluídos do PhotoKairos. Sua conta Google e suas fotos foram preservadas.',
+        informational:true,okLabel:'Entendi',tone:'success'});
     } catch(error) {
       if(run!==generation) return;
-      if(error.status===401) return await leave(true);
       busy=false;
-      render(explain(error,'Não foi possível confirmar a exclusão. Confira a conta ou use o canal de atendimento.'));
+      if(error.code==='CANCELLED') return render('Exclusão cancelada. Sua conta foi mantida.');
+      const note=deletionError(error);
+      if(error.status===401) await leave(true);
+      else render(note);
+      await confirmDialog({title:'Exclusão não confirmada',text:note,
+        informational:true,okLabel:'Entendi',tone:'error'});
     } finally {
       deleting=false;
-      remove.disabled=busy || playing;
+      login.disabled=refresh.disabled=remove.disabled=busy || playing;
       logout.disabled=privacy.disabled=add.disabled=playing;
     }
   };
   logout.onclick = () => leave();
   refresh.onclick = ()=>sync();
   if (channel) channel.onmessage = restore;
-  if (!android) installResume({win:window,doc:document,refresh:()=>sync(true),
-    available:()=>!!session && !deleting && !playing,lastAttempt:()=>lastAttempt});
-  else window.addEventListener('online',()=>sync());
+  installResume({win:window,doc:document,refresh:()=>sync(true),
+    android,available:()=>!!session && !deleting && !playing,lastAttempt:()=>lastAttempt});
   function resume() {
     if (session && !document.hidden && (Date.now() >= session.expires || Date.now() - lastSync > 60000)) sync();
   }

@@ -22,6 +22,12 @@ const db = new DatabaseSync(':memory:');
 for (const file of ['0001_initial.sql','0002_google_auth_and_events.sql','0003_reward_intents.sql','0004_maintenance.sql']) {
   db.exec(readFileSync(new URL('../worker/migrations/' + file, import.meta.url), 'utf8'));
 }
+db.exec(`INSERT INTO users (id) VALUES('before');
+  INSERT INTO daily_quotas(user_id,quota_date,used_photos,bonus_photos)
+  VALUES ('before',DATE('now','-3 hours'),12,10),('before','2001-01-01',5,0)`);
+db.exec(readFileSync(new URL('../worker/migrations/0005_video_only.sql',import.meta.url),'utf8'));
+assert.deepEqual(db.prepare('SELECT legacy_used FROM daily_quotas ORDER BY quota_date').all().map(r=>r.legacy_used),[0,10]);
+db.exec("DELETE FROM users WHERE id='before'");
 const env = {
   GOOGLE_CLIENT_ID_WEB: 'local-web', GOOGLE_CLIENT_ID_FREE: 'local-free', GOOGLE_CLIENT_ID_PRO: 'local-pro',
   SESSION_SECRET: randomBytes(32).toString('hex'),
@@ -39,10 +45,10 @@ const env = {
 };
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const encode = data => Buffer.from(JSON.stringify(data)).toString('base64url');
-function fixture(azp) {
+function fixture(azp,sub='local') {
   const iat = Math.floor(Date.now() / 1000);
   const unsigned = encode({ kid: 'fixture', alg: 'RS256' }) + '.' + encode({
-    sub: 'local', name: 'João', email: 'demo@example.invalid', email_verified: true,
+    sub, name: 'João', email: 'demo@example.invalid', email_verified: true,
     iat, exp: iat + 600, aud: 'local-web', azp, iss: 'https://accounts.google.com'
   });
   return unsigned + '.' + sign('sha256', Buffer.from(unsigned), privateKey).toString('base64url');
@@ -60,7 +66,8 @@ try {
     assert.equal(session.name, 'João');
     const status = await getStatus(session);
     assert.equal(status.edition, 'free');
-    assert.equal(status.remainingPhotos, 10);
+    assert.equal(status.remainingPhotos, 0);
+    assert.equal(status.baseDailyLimit,0);
   }
   assert.equal(db.prepare('SELECT count(*) AS total FROM users').get().total, 1);
   const session = await exchange(fixture('local-free'));
@@ -69,6 +76,20 @@ try {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     getItem: k => store.get(k) ?? null, setItem: (k,v) => store.set(k,v), removeItem: k => store.delete(k)
   } });
+  for (const action of ['reserve','consume']) {
+    const denied=await worker.fetch(new Request('https://localhost/api/'+action,{
+      method:'POST',headers:{Authorization:'Bearer '+session.token},
+      body:JSON.stringify({operationId:crypto.randomUUID(),photoCount:1})
+    }),env);
+    assert.equal(denied.status,409);
+  }
+  db.exec('UPDATE daily_quotas SET used_photos=12,legacy_used=10,bonus_photos=10');
+  assert.equal((await getStatus(session)).remainingPhotos,8);
+  const oldQuota=exportQuota(session,await getStatus(session),()=>true);
+  const item=await oldQuota.reserve();
+  assert.equal((await getStatus(session)).remainingPhotos,7);
+  await oldQuota.finish(item,false);
+  db.exec('UPDATE daily_quotas SET legacy_used=0,used_photos=0,bonus_photos=10');
   const status = await syncQuota(session);
   const quota = exportQuota(session, status, () => true);
   const cancelled = await quota.reserve();
@@ -115,7 +136,7 @@ try {
   await Promise.all([quota.finish(last,true),usage(session,'commit',last)]);
   assert.equal((await getStatus(other)).usedPhotos,10);
   await assert.rejects(quota.reserve(),/Saldo insuficiente/);
-  db.exec('UPDATE daily_quotas SET bonus_photos=10');
+  db.exec('UPDATE daily_quotas SET bonus_photos=20');
   assert.equal((await consume('direct_with_bonus')).status,200);
   assert.equal((await consume('direct_with_bonus')).status,200);
   assert.equal((await getStatus(other)).remainingPhotos,9);
@@ -159,7 +180,7 @@ try {
   console.log('OK: isolamento das sessões, conta autorizada, data, plano, repetição e bônus fixo.');
   await testSSV({db,env,call,worker,session});
   const {testMaintenance}=await import('./test-maintenance.mjs');
-  await testMaintenance({db,env,call,worker,session,sandbox,demoEnv,login,token});
+  await testMaintenance({fixture,db,env,call,worker,session,sandbox,demoEnv,login,token});
 } finally {
   globalThis.fetch = original;
   db.close();

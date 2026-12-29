@@ -5,7 +5,7 @@ const native = registerPlugin('PhotoKairosGoogle');
 export const signInAndroid = () => native.signIn({ clientId: CLIENT });
 export const signOutAndroid = () => native.signOut();
 
-let initialized = false;
+let initialized = false, receiveCredential;
 export async function showGoogleButton(element, callback) {
   if (!window.google?.accounts?.id) {
     await new Promise((resolve, reject) => {
@@ -24,8 +24,9 @@ export async function showGoogleButton(element, callback) {
     });
   }
   const id = window.google.accounts.id;
+  receiveCredential=callback;
   if (!initialized) {
-    id.initialize({ client_id: CLIENT, auto_select: false, callback: response => callback(response.credential) });
+    id.initialize({ client_id: CLIENT, auto_select: false, callback: response => receiveCredential?.(response.credential) });
     initialized = true;
   }
   element.replaceChildren();

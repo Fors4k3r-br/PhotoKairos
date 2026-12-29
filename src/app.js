@@ -645,6 +645,11 @@ let lastExitBackAt = 0;
 const EXIT_DOUBLE_TAP_MS = 1500;
 
 function handleBackNavigation({ nativeExit = false } = {}) {
+  const operation = document.querySelector('#accountOperation[open]');
+  if (operation) {
+    if (!operation.querySelector('button[data-close]').hidden) operation.close();
+    return 'handled';
+  }
   const privacy = document.querySelector('dialog.diagnostic-consent[open]');
   if (privacy) { privacy.close('cancel'); return 'handled'; }
   const confirmation=$('#confirmDialog');
@@ -4779,7 +4784,7 @@ async function runExport() {
     if (quota.remaining === 0) {
       await confirmDialog({ title: 'Saldo diário esgotado', tone:'warning',
         informational: true,
-        text: 'Não há créditos disponíveis agora. A cota diária é renovada à meia-noite, no horário de Brasília.',
+        text: 'Sem créditos disponíveis. Cada vídeo confirmado libera 10 fotos até a meia-noite de Brasília. Se a opção de vídeo estiver indisponível, tente mais tarde.',
         okLabel: 'Entendi' });
       return;
     }

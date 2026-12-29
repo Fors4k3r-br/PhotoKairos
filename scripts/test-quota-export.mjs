@@ -77,6 +77,7 @@ assert.equal(classifyResults(rows).error.length,0);
 assert.equal(outcomeLabel(rows[8]),'Pendente por falta de créditos');
 assert.equal(retryLabel('copy',2),'Salvar 2 cópias pendentes');
 assert.equal(retryLabel('replace',1),'Substituir 1 original pendente');
+assert.match(quotaText({remainingPhotos:0,dailyLimit:0},3),/Sem créditos.*3 ficarão pendentes/);
 assert.match(quotaText({remainingPhotos:8,dailyLimit:10},10),/2 ficarão pendentes/);
 assert.equal(quotaText({unlimited:true},10),'Processamento ilimitado');
 const mixed = [...rows,{id:'a',protectedGps:true},{id:'b',outcome:'cancelled'},{id:'c',error:'erro real'},{id:'d',outcome:'interrupted'}];

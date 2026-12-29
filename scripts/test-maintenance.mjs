@@ -4,7 +4,7 @@ import { APP_VERSION, APP_BUILD } from '../changelog.js';
 import { cleanup } from '../worker/src/maintenance.js';
 import { getStatus,exchange } from '../src/js/account/api.js';
 
-export async function testMaintenance({db,env,call,worker,session,sandbox,demoEnv,login,token}){
+export async function testMaintenance({fixture,db,env,call,worker,session,sandbox,demoEnv,login,token}){
   const key=randomBytes(32).toString('hex');
   const admin={...env,ADMIN_SECRET:key};
   const email='demo@example.invalid';
@@ -63,11 +63,17 @@ export async function testMaintenance({db,env,call,worker,session,sandbox,demoEn
     assert.equal((await del({confirm:'DELETE',email:'other'})).status,400);
     Date.now=()=>now+601000;
     assert.equal((await del()).status,403);
+    assert.equal((await del({confirm:'DELETE',idToken:'bad'})).status,403);
+    const wrong=await del({confirm:'DELETE',idToken:fixture('local-free','other')});
+    assert.equal((await wrong.json()).error,'different-account');
+    assert.equal(total('users'),1);
     Date.now=originalClock;
     await worker.fetch(new Request('https://local/api/reward/ssv?signature=PRIVATE'),env);
     assert.equal((await call('commit',{operationId:crypto.randomUUID()},session.token,env,worker)).status,409);
     db.exec("INSERT INTO users(id,email) VALUES('separate','other@example.invalid')");
-    assert.equal((await del()).status,200);
+    Date.now=()=>now+602000;
+    assert.equal((await del({confirm:'DELETE',idToken:fixture('local-free')})).status,200);
+    Date.now=originalClock;
     assert.equal(total('users'),1);
     assert.ok(db.prepare("SELECT id FROM users WHERE id='separate'").get());
     for(const table of ['daily_quotas','usage_events','reward_events','reward_intents','reward_transactions','edition_history']) assert.equal(total(table),0);
@@ -76,7 +82,17 @@ export async function testMaintenance({db,env,call,worker,session,sandbox,demoEn
     const events=log.map(line=>JSON.parse(line).event);
     for(const name of ['edition_set','ssv_rejected','authentication_failed','operation_conflict','retention','account_deleted']) assert.ok(events.includes(name));
     for(const value of [key,session.token,id,email,'PRIVATE']) assert.ok(!log.join('').includes(value));
-    assert.equal((await getStatus(await exchange(login.idToken))).unlimited,false);
+    const fresh=await exchange(login.idToken);
+    const initial=await getStatus(fresh);
+    assert.equal(initial.unlimited,false);
+    assert.equal(initial.remainingPhotos,0);
+    assert.notEqual(initial.accountId,id);
+    db.exec("UPDATE daily_quotas SET bonus_photos=10");
+    assert.equal((await getStatus(fresh)).remainingPhotos,10);
+    Date.now=()=>now+86400000;
+    assert.equal((await getStatus(fresh)).remainingPhotos,0);
+    Date.now=originalClock;
+    assert.equal((await call('account/delete',{confirm:'DELETE'},fresh.token,env,worker)).status,200);
   } finally {
     console.warn=warn; console.log=info; Date.now=originalClock;
     if(!original) delete crypto.subtle.timingSafeEqual;

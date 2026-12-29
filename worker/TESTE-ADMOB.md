@@ -47,16 +47,16 @@ Confira HTTP 200. Se o domínio informado no deploy for diferente, ajuste o ende
 
 No GitHub Actions, execute Gerar APK Android (Free). Marque testar_recompensas e permitir_ids_teste_apk_assinado. Deixe publicar_release desmarcado. Os dois IDs precisam ser os de demonstração do Google. Baixe o artefato com DEMO no nome.
 
-1. Entre com a conta autorizada e confira a indicação Ambiente de teste e o saldo inicial de 10 fotos.
+1. Entre com a conta autorizada e confira a indicação Ambiente de teste e o saldo inicial de zero fotos.
 2. Toque em Adicionar créditos e cancele antes de assistir. O saldo deve permanecer igual.
-3. Em uma pasta vazia, salve 12 cópias. Confirme as 10 primeiras e confira duas pendentes.
+3. Assista ao primeiro vídeo, confira 10 créditos e selecione 12 fotos para salvar em uma pasta vazia. Confirme as 10 primeiras e confira duas pendentes.
 4. Toque em Adicionar créditos e conclua o vídeo. Toque em Processar fotos pendentes. Confira 12 arquivos únicos com o sufixo escolhido e saldo de 8 em 20.
 5. Assista a mais um vídeo pelo Início. O saldo esperado é 18 em 30. Os bônus valem até a meia-noite de Brasília. Se o SDK não liberar o anúncio ou o consentimento falhar, nenhum crédito é simulado.
 6. Confira os dados apenas no console de photokairos-demo-db.
 
 ```sql
 SELECT quota_date, used_photos, bonus_photos, reward_count,
-       10 + bonus_photos - used_photos AS saldo
+       MAX(0, bonus_photos - used_photos + legacy_used) AS saldo
 FROM daily_quotas ORDER BY quota_date DESC;
 SELECT quota_date, source, COUNT(*) AS eventos, SUM(bonus_photos) AS bonus
 FROM reward_events GROUP BY quota_date, source;

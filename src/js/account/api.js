@@ -8,7 +8,9 @@ const messages={
   UNAVAILABLE:'Serviço temporariamente indisponível. Tente novamente mais tarde.',
   QUOTA_LIMIT:'Saldo insuficiente. Atualize a conta antes de continuar.',
   CONFLICT:'Não foi possível confirmar a operação. Atualize o saldo antes de continuar.',
-  RECENT_LOGIN:'Por segurança, saia e entre novamente com Google. Solicite a exclusão em até 10 minutos.',
+  RECENT_LOGIN:'O Google precisa confirmar sua identidade novamente. Use a mesma conta.',
+  WRONG_ACCOUNT:'Você escolheu outra conta Google. A conta original foi mantida.',
+  INVALID_PROOF:'O Google não confirmou sua identidade. Tente novamente com a mesma conta.',
   FORBIDDEN:'Acesso não autorizado. Confira sua conta e o ambiente selecionado.'
 };
 function failure(code,status) {
@@ -17,8 +19,11 @@ function failure(code,status) {
 export function explain(error,fallback) { return messages[error?.code] || fallback; }
 
 async function request(path, options) {
+  if (globalThis.navigator?.onLine===false) throw failure('OFFLINE');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
+  const stop=()=>controller.abort();
+  if (!options.method || options.method==='GET') globalThis.addEventListener?.('offline',stop,{once:true});
   try {
     const response = await fetch(API + path, {
       ...options, signal: controller.signal, redirect: 'error',
@@ -28,6 +33,8 @@ async function request(path, options) {
       const status=response.status;
       const detail=await response.json().catch(()=>null);
       if ([403,409].includes(status) && detail?.error==='daily-quota-exceeded') throw failure('QUOTA_LIMIT',status);
+      if (status===403 && detail?.error==='different-account') throw failure('WRONG_ACCOUNT',status);
+      if (status===403 && detail?.error==='reauth-failed') throw failure('INVALID_PROOF',status);
       if (status===403 && detail?.error==='recent-login-required') throw failure('RECENT_LOGIN',status);
       throw failure(status===409?'CONFLICT':status===403?'FORBIDDEN':
         status>=500 || status===429?'UNAVAILABLE':'API_ERROR',status);
@@ -35,10 +42,12 @@ async function request(path, options) {
     return await response.json();
   } catch(error) {
     if(error.status) throw error;
+    if(globalThis.navigator?.onLine===false) throw failure('OFFLINE');
     if(controller.signal.aborted || error.name==='AbortError') throw failure('TIMEOUT');
     if(error instanceof SyntaxError) throw failure('UNAVAILABLE');
     throw failure(globalThis.navigator?.onLine===false?'OFFLINE':'NETWORK_ERROR');
   } finally {
+    globalThis.removeEventListener?.('offline',stop);
     clearTimeout(timer);
   }
 }
@@ -111,10 +120,10 @@ export async function confirmReward(session,id,valid,wait=ms=>new Promise(resolv
   throw Object.assign(new Error('Confirmação pendente'),{code:'pending'});
 }
 
-export async function deleteAccount(session) {
+export async function deleteAccount(session,idToken) {
   const result=await request('/api/account/delete',{
     method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},
-    body:JSON.stringify({confirm:'DELETE'})
+    body:JSON.stringify({confirm:'DELETE',idToken})
   });
   if(result?.ok!==true) throw failure('UNAVAILABLE');
 }

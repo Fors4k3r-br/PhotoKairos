@@ -39,5 +39,6 @@ export function quotaText(status, count) {
   const excess = Math.max(0, count - n);
   const batch = count === 1 ? '1 foto no lote.' : count + ' fotos no lote.';
   const warning = excess === 1 ? ' 1 ficará pendente.' : excess ? ' ' + excess + ' ficarão pendentes.' : '';
+  if (!status.dailyLimit) return 'Sem créditos. Cada vídeo confirmado libera 10 fotos. ' + batch + warning;
   return n + ' de ' + status.dailyLimit + ' fotos disponíveis. ' + batch + warning;
 }

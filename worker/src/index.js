@@ -153,17 +153,17 @@ async function handleStatus(userId, env, demo, op) {
   await ensureDailyQuota(env.DB, userId, date);
   const receipt = !demo && op && await env.DB.prepare(`SELECT t.quota_date FROM reward_transactions t
     JOIN reward_intents i USING(operation_id) WHERE i.user_id=? AND i.operation_id=?`).bind(userId,op).first();
-  const row = await env.DB.prepare(`SELECT edition, used_photos, bonus_photos, reward_count, ${held} AS reserved
+  const row = await env.DB.prepare(`SELECT edition, used_photos, legacy_used, bonus_photos, reward_count, ${held} AS reserved
     FROM daily_quotas JOIN users ON users.id=daily_quotas.user_id WHERE user_id=? AND quota_date=?`)
     .bind(userId, date).first();
   if (!row) return json({ error: 'user-not-found' }, 404);
   const pro = row.edition === 'pro';
-  const limit = 10 + row.bonus_photos;
+  const limit = row.bonus_photos;
   return json({ rewardWarningAt: REWARD_WARNING_AT, rewardUnit: demo ? null : unit(env),
     creditedDate: receipt?.quota_date || null, accountId: userId, edition: row.edition, quotaDate: date, unlimited: pro,
-    dailyLimit: pro ? null : limit, baseDailyLimit: 10, bonusPhotos: row.bonus_photos,
-    rewardCount: row.reward_count, usedPhotos: row.used_photos, reservedPhotos: row.reserved,
-    remainingPhotos: pro ? null : Math.max(0, limit - row.used_photos - row.reserved) });
+    dailyLimit: pro ? null : limit, baseDailyLimit: 0, bonusPhotos: row.bonus_photos,
+    rewardCount: row.reward_count, legacyUsed: row.legacy_used, usedPhotos: row.used_photos, reservedPhotos: row.reserved,
+    remainingPhotos: pro ? null : Math.max(0, limit - (row.used_photos - row.legacy_used) - row.reserved) });
 }
 
 async function handleConsume(userId, request, env, action) {
@@ -186,7 +186,7 @@ async function handleConsume(userId, request, env, action) {
     await ensureDailyQuota(env.DB, userId, date);
     // O lote do D1 mantém a verificação e a reserva na mesma transação.
     ops.push(query(`INSERT OR IGNORE INTO usage_events (operation_id,user_id,quota_date,photo_count,status)
-      SELECT ?,user_id,quota_date,?,CASE WHEN used_photos+?+${held} <= 10+bonus_photos
+      SELECT ?,user_id,quota_date,?,CASE WHEN used_photos-legacy_used+?+${held} <= bonus_photos
         THEN 'pending' ELSE 'rejected' END FROM daily_quotas WHERE user_id=? AND quota_date=?`,
       operationId, count, count, userId, date));
   }
@@ -232,9 +232,20 @@ async function route(request, env, demo) {
   const userId = auth?.id;
   if (!userId) return json({ error: 'unauthorized' }, 401);
   if (url.pathname === '/api/account/delete' && request.method === 'POST') {
-    if (!Number.isFinite(auth.issued) || Date.now()/1000 - auth.issued > 600) return json({error:'recent-login-required'},403);
     const body=await request.json().catch(()=>null);
-    if (body?.confirm!=='DELETE' || Object.keys(body).length!==1) return json({error:'confirmation-required'},400);
+    if (body?.confirm!=='DELETE' || Object.keys(body).some(k=>!['confirm','idToken'].includes(k)))
+      return json({error:'confirmation-required'},400);
+    const recent = issued => Number.isFinite(issued) && Date.now()/1000 - issued <= 600;
+    if ('idToken' in body) {
+      // Não passar pelo login normal, que criaria cadastro ao escolher outra conta.
+      let proof;
+      try { proof=await verifyGoogleIdToken(body.idToken,env); }
+      catch { return json({error:'reauth-failed'},403); }
+      if (!recent(proof.googleIssued)) return json({error:'recent-login-required'},403);
+      const owner=await env.DB.prepare('SELECT id FROM users WHERE id=? AND google_sub=?')
+        .bind(userId,proof.googleSub).first();
+      if (!owner) return json({error:'different-account'},403);
+    } else if (!recent(auth.issued)) return json({error:'recent-login-required'},403);
     // Foreign keys remove the account's child records in the same statement.
     const removed=await env.DB.prepare('DELETE FROM users WHERE id=? RETURNING id').bind(userId).first();
     if (!removed) return json({error:'unauthorized'},401);

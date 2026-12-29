@@ -18,16 +18,16 @@ A retomada vale para o lote aberto. Nova sessão descarta a fila. Mantenha o app
 
 ### Roteiro de verificação
 
-1. No APK Free com conta Free, confira cota, adicionais, fotos utilizadas, saldo e renovação. Selecione mais fotos do que o saldo, por exemplo 10 com 8 disponíveis. Use uma pasta vazia. Confira a previsão na Revisão.
+1. No APK Free com conta Free, confira o saldo inicial zero. Assista a um vídeo, confira 10 créditos e salve duas fotos. Selecione mais fotos do que o saldo, por exemplo 10 com 8 disponíveis. Use uma pasta vazia. Confira a previsão na Revisão.
 2. Aceite salvar 8. Confira 8 salvas, 2 pendentes e 0 erros. Exporte CSV e diagnóstico. Procure a coluna Situação e a seção exportResults do JSON. Os contadores nessa seção representam o lote, separados dos avisos técnicos.
-3. Toque em Processar fotos pendentes sem saldo. O aviso deve exibir apenas Entendi. Após a renovação ou liberação de créditos de teste, retome na mesma sessão. Verifique 10 arquivos distintos, incluindo os dois últimos com datas e nomes previstos, e apenas dois consumos adicionais.
+3. Toque em Processar fotos pendentes sem saldo. Se houver vídeo disponível, confira a oferta. Após a confirmação de créditos de teste, retome na mesma sessão. Verifique 10 arquivos distintos, incluindo os dois últimos com datas e nomes previstos, e apenas dois consumos adicionais.
 4. Em outro lote parcial, use Alterar configurações e avance à Revisão. Confira a quantidade pendente no botão e na lista. Confirme que a Web continua ilimitada e que o APK Pro exige uma licença Pro ativa.
 
 ## Etapa 3 · Licença e consumo
 
 No APK Free, é possível escolher e preparar fotos sem entrar. Para exportar, entre com Google e mantenha acesso à internet, inclusive com uma conta Pro. Para cópias, escolha uma pasta em Salvar. O aplicativo verifica a gravação antes de confirmar o consumo. A Web continua ilimitada durante os testes. O APK Pro exige login e confirmação online da licença Pro em cada exportação, inclusive ao retomar um lote. Contas Free podem preparar fotos e devem usar o APK Free para exportar com créditos.
 
-O servidor concede à conta Free dez fotos por dia de Brasília, mais bônus existentes no dia. A cota anterior do aparelho não é importada. A conta Pro dispensa a cota mesmo no APK Free. Instalar o APK Pro não promove a conta. A ativação dos vídeos de produção exige a configuração SSV documentada em worker/README.md.
+O saldo Free começa em zero no cadastro, no recadastro e a cada meia-noite de Brasília. Cada vídeo confirmado libera dez fotos durante o dia. A cota anterior do aparelho não é importada. A conta Pro dispensa a cota mesmo no APK Free. Instalar o APK Pro não promove a conta. A ativação dos vídeos de produção exige a configuração SSV documentada em worker/README.md.
 
 O app envia ao Worker a credencial Google durante o login. A sessão do PhotoKairos e os dados de exibição são cifrados no IndexedDB. Proteja todos os sites na mesma origem contra scripts não confiáveis. Sair remove a sessão local. Os eventos de cota não levam imagens, nomes ou coordenadas. Nunca inclua SESSION_SECRET, senhas ou keystores no repositório.
 

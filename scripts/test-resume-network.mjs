@@ -67,3 +67,42 @@ try {
   await deleteAccount(session);
 } finally {globalThis.fetch=original;}
 console.log('OK foco, cooldown, reconexão, erros de rede, cota, conflito e pedido de exclusão');
+
+const phone=new EventTarget(), screen=new EventTarget();
+phone.clearTimeout=win.clearTimeout;
+phone.setTimeout=win.setTimeout;
+let attempts=0;
+installResume({win:phone,doc:screen,android:true,available:()=>true,
+  refresh:async()=>{attempts++;return attempts<3?'retry':undefined;}});
+phone.dispatchEvent(new Event('online'));
+phone.dispatchEvent(new Event('online'));
+for (const delay of [100,500,1200,5000]) { advance(delay); await Promise.resolve(); }
+assert.equal(attempts,3);
+phone.dispatchEvent(new Event('online'));
+phone.dispatchEvent(new Event('offline'));
+advance(5000);
+assert.equal(attempts,3);
+const {removeWithProof}=await import('../src/js/account/deletion.js');
+for(const scenario of ['cancel','decline','changed','success','timeout']){
+  const sent=[];
+  let progress=0;
+  const result=removeWithProof({session, valid:()=>scenario!=='changed',
+    send:async(s,token)=>{
+      assert.equal(s,session);
+      sent.push(token);
+      if(!token) throw Object.assign(new Error(),{code:scenario==='timeout'?'TIMEOUT':'RECENT_LOGIN'});
+    },
+    proof:async()=>scenario==='cancel'?null:'credential',
+    confirm:async()=>scenario!=='decline', progress:()=>progress++
+  });
+  if(['timeout','changed'].includes(scenario)) await assert.rejects(result);
+  else assert.equal(await result,scenario==='success');
+  assert.deepEqual(sent,scenario==='success'?[undefined,'credential']:[undefined]);
+  assert.equal(progress,scenario==='success'?1:0);
+}
+const {readFileSync}=await import('node:fs');
+for(const name of ['wrangler.demo.toml.example','wrangler.toml.example','OPERACAO.md']){
+  const file=readFileSync(new URL('../worker/'+name,import.meta.url),'utf8');
+  assert.ok(file.includes('0 4 * * SUN') && !file.includes('0 4 * * 0'));
+}
+console.log('OK cron SUN, reconexão Android, confirmação Google, desistência e falha sem repetição da exclusão');

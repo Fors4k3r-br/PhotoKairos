@@ -20,7 +20,7 @@ GOOGLE_CLIENT_ID_WEB = "464326940227-uqb8vnaelk3kvo4vkakbf1mklraf8tdr.apps.googl
 CLEANUP_MODE = "dry-run"
 
 [triggers]
-crons = ["0 4 * * 0"]
+crons = ["0 4 * * SUN"]
 
 [observability.logs]
 enabled = true

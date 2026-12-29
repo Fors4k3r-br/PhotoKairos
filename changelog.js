@@ -1,7 +1,16 @@
-export const APP_VERSION = '0.7.15';
-export const APP_BUILD = 115;
+export const APP_VERSION = '0.7.16';
+export const APP_BUILD = 116;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.16', build: 116, date: '2026-12-28',
+    changes: [
+      'O saldo Free começa zerado a cada dia e a cada cadastro. Cada vídeo confirmado libera 10 fotos até a meia-noite de Brasília.',
+      'A conta tenta atualizar o saldo novamente quando a conexão volta.',
+      'A exclusão solicita confirmação pelo Google quando necessário e mostra o progresso, o resultado ou como resolver uma falha.',
+      'Os exemplos e o guia de manutenção usam SUN para o agendamento de domingo na Cloudflare.'
+    ]
+  },
   {
     version: '0.7.15', build: 115, date: '2026-12-28',
     changes: [

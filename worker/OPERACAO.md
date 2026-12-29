@@ -1,23 +1,30 @@
 # PhotoKairos — operação da API
 
+## Transição para o saldo por vídeo
+
+Aplique a migração 0005_video_only.sql antes do Worker, sem exportações em andamento. Use somente a demonstração nesta etapa. A coluna legacy_used registra até dez fotos já usadas da franquia anterior no dia da mudança. Não transfere créditos gratuitos restantes. Por exemplo, 12 fotos usadas e 10 de bônus deixam 8 disponíveis. Cadastros novos e dias seguintes começam zerados. O saldo livre é o máximo entre zero e bonus_photos − used_photos + legacy_used − reservas ativas.
+
+Em wrangler.demo.toml, mantenha CLEANUP_MODE = "dry-run" na seção [vars] e crons = ["0 4 * * SUN"] na seção [triggers]. Os exemplos não substituem suas configurações locais.
+
+Antes de considerar a troca em produção, valide a unidade real, a confirmação SSV e a disponibilidade de anúncios. Sem recompensa confirmada e sem créditos, a edição Free no Android não exporta. A conta Pro e a exportação web ilimitada de testes continuam independentes.
+
 ## Atualização com segurança
 
 A entrega não publica alterações. Antes de atualizar, confirme o e-mail de suporte, a rotina de atendimento de exclusão, a declaração de Segurança dos dados do Play e as condições de tratamento e transferência de dados dos provedores. A política é um aviso. O app mantém as permissões e as escolhas de diagnóstico e anúncios nos respectivos fluxos.
 
 Execute os comandos na pasta `worker` com PowerShell. Use as configurações locais existentes. Compare com os dois exemplos e copie somente as novas opções. Preserve os IDs, as origens, o segredo de sessão e as unidades de anúncios. O Worker importa a versão de `../changelog.js`. Execute o empacotamento mantendo a estrutura do projeto. Nunca aponte a demonstração para o D1 de produção.
 
-1. Comece pela demonstração. Faça backup em local privado e confira a lista de migrações do banco identificado antes de aplicar. O comando de exportação pode suspender consultas temporariamente. Troque as duas variáveis pelo par de produção somente depois de validar a demonstração.
+1. Comece pela demonstração. Faça backup em local privado e confira a lista de migrações do banco identificado antes de aplicar. O comando de exportação pode suspender consultas temporariamente. Mantenha esta execução restrita à demonstração.
 
    ```powershell
    $cfg = '.\wrangler.demo.toml'
    $db = 'photokairos-demo-db'
-   # Produção em uma segunda execução usa .\wrangler.toml e photokairos-db
    $backup = Join-Path $HOME "$db-$(Get-Date -Format yyyyMMdd-HHmmss).sql"
    npx.cmd wrangler d1 export $db --config $cfg --remote --output $backup
    npx.cmd wrangler d1 migrations list $db --config $cfg --remote
    ```
 
-2. Após confirmar o backup, aplique as pendentes. Em um banco com 0001 a 0003 aplicadas, somente 0004 deve estar pendente. Ela cria índices e o histórico de mudanças de edição. Nenhum usuário é removido. Não execute os scripts antigos à mão.
+2. Após confirmar o backup, aplique as pendentes. Com 0001 a 0004 aplicadas, espere apenas 0005_video_only.sql. Nenhum usuário é removido. Não execute os scripts antigos à mão.
 
    ```powershell
    npx.cmd wrangler d1 migrations apply $db --config $cfg --remote
@@ -31,7 +38,7 @@ Execute os comandos na pasta `worker` com PowerShell. Use as configurações loc
 
 ## Limpeza semanal
 
-Em Workers e Pages, selecione o Worker correto, abra Configurações → Gatilhos → Cron Triggers e adicione `0 4 * * 0` se o deploy ainda não tiver criado o agendamento. Domingo às 04h UTC corresponde a 1h em Brasília (UTC−3). Mantenha o mesmo valor em `[triggers]`. Configure `CLEANUP_MODE = "dry-run"` em `[vars]` e confira o evento `retention` nos logs. Só o valor exato `apply` exclui dados. Antes de ativá-lo confira os contadores, o ambiente e o backup. Para pausar, volte a `dry-run` ou remova o agendamento. Cada Worker usa exclusivamente sua própria associação.
+Em Workers e Pages, selecione o Worker correto, abra Configurações → Gatilhos → Cron Triggers e adicione `0 4 * * SUN` se o deploy ainda não tiver criado o agendamento. Domingo às 04h UTC corresponde a 1h em Brasília (UTC−3). Mantenha o mesmo valor em `[triggers]`. Configure `CLEANUP_MODE = "dry-run"` em `[vars]` e confira o evento `retention` nos logs. Só o valor exato `apply` exclui dados. Antes de ativá-lo confira os contadores, o ambiente e o backup. Para pausar, volte a `dry-run` ou remova o agendamento. Cada Worker usa exclusivamente sua própria associação.
 
 A simulação conta o primeiro lote de até 500 itens por regra. A execução efetiva processa até 20 lotes de 500 para uso e um lote por regra para as demais tabelas. Os números podem diferir se houver acúmulo. Monitore lotes cheios em semanas consecutivas e ajuste a frequência conforme volume e limites do plano. As janelas são de 60 dias para cotas e uso, 90 dias para eventos de recompensa, 30 dias após expiração para intenções pendentes e 180 dias para o par intenção creditada e transação. Nesse último caso ambos os marcos, expiração e recebimento, devem ter passado do corte. A remoção da intenção remove a transação por chave estrangeira. Não se limpam usuários, histórico de licença nem operações em processamento. A deduplicação de eventos se limita ao histórico disponível.
 
@@ -60,6 +67,6 @@ Confira email e edition retornados. 400 indica dados inválidos, 401 credencial 
 
 ## Exclusão e suporte
 
-O botão exige uma sessão recente, emitida com credencial Google de até dez minutos e confirmação explícita. A rota POST /api/account/delete só aceita o identificador da sessão, com corpo {"confirm":"DELETE"}. Nenhuma conta é excluída ao abrir o link público. O banco ativo remove o cadastro e dependências, inclusive licença e recompensas. Um novo login cria outro cadastro Free com nova cota, sem restauração da licença anterior. Considere esse efeito ao avaliar abuso. Não há revogação da conta Google.
+A exclusão exige confirmação explícita. Se a credencial tiver mais de dez minutos, o app pede nova identificação Google e confirmação final. O Worker compara o identificador Google com o da conta autenticada. A rota POST /api/account/delete usa a conta da sessão e exige {"confirm":"DELETE"}, com idToken adicional quando a credencial anterior estiver vencida para exclusão. Nenhuma conta é excluída ao abrir o link público. O banco ativo remove o cadastro e dependências, inclusive licença e recompensas. Um novo login cria outro cadastro Free com saldo zero e sem restauração da licença anterior. Não há revogação da conta Google.
 
 A página externa abre o e-mail de suporte. O responsável deve verificar titularidade e ambiente antes de atender, esclarecer perda da licença, identificar o cadastro correto e tratar também eventuais anexos enviados. Nunca peça senha ou token. Verifique o resultado e responda ao titular. Não restaure um backup antigo sem reconciliar exclusões posteriores.
