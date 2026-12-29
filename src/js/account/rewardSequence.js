@@ -3,7 +3,7 @@ export function adsNeeded(count, available, bonus) {
   return Math.ceil(Math.max(0, count - available) / bonus);
 }
 
-export export const expiryMessage = 'Os créditos não usados expiram todo dia à meia-noite (horário de Brasília) e não acumulam para o dia seguinte.';
+export const expiryMessage = 'Os créditos não usados expiram todo dia à meia-noite (horário de Brasília) e não acumulam para o dia seguinte.';
 
 export async function rewardSequence({ begin,  count = 0, pending = false, bonus, status, valid, ask, watch, claim, notify }) {
   let completed = 0;
