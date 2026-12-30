@@ -106,3 +106,29 @@ for(const name of ['wrangler.demo.toml.example','wrangler.toml.example','OPERACA
   assert.ok(file.includes('0 4 * * SUN') && !file.includes('0 4 * * 0'));
 }
 console.log('OK cron SUN, reconexão Android, confirmação Google, desistência e falha sem repetição da exclusão');
+const {runDeletion}=await import('../src/js/account/deletion.js');
+const elements={accountOperation:{querySelector:()=>({}),showModal(){this.open=true},close(){this.open=false}},operationTitle:{},operationText:{},operationGoogle:{replaceChildren(){}}};
+const savedWindow=globalThis.window, savedDocument=globalThis.document;
+try {
+  globalThis.document={getElementById:key=>elements[key]};
+  globalThis.window={google:{accounts:{id:{
+    initialize({callback}){this.callback=callback},
+    renderButton(){queueMicrotask(()=>this.callback({credential:'fixture'}))}
+  }}}};
+  for(const accepted of [false,true]){
+    const notes=[];
+    let calls=0;
+    globalThis.fetch=async()=>++calls===1?Response.json({error:'recent-login-required'},{status:403}):Response.json({ok:true});
+    assert.equal(await runDeletion({session,valid:()=>true,ask:async()=>accepted,status:m=>notes.push(m)}),accepted);
+    assert.deepEqual(notes,['Verificando solicitação…','Confirmando sua identidade…','Aguardando confirmação…',...(accepted?['Excluindo sua conta…']:[])]);
+    assert.equal(calls,accepted?2:1);
+    assert.equal(elements.accountOperation.open,false);
+  }
+} finally {
+  globalThis.window=savedWindow;
+  globalThis.document=savedDocument;
+  globalThis.fetch=original;
+}
+const panelSource=readFileSync(new URL('../src/js/account/panel.js',import.meta.url),'utf8');
+assert.ok(panelSource.includes("toast('Exclusão cancelada. Sua conta foi mantida.', 'info')"));
+assert.doesNotMatch(panelSource,/libera 10 fotos até a meia-noite/);

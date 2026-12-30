@@ -26,17 +26,17 @@ function showBalance(node, result) {
   };
   const photos = n => n === 1 ? '1 foto' : n + ' fotos';
   const base=result.baseDailyLimit ?? result.dailyLimit-result.bonusPhotos;
-  if (base) add('Cota diária', photos(base));
+  if (base) add('Saldo inicial', photos(base));
   add(base?'Créditos adicionais':'Créditos de vídeos', photos(result.bonusPhotos));
   add('Fotos utilizadas', photos(result.usedPhotos ?? result.dailyLimit - result.remainingPhotos - (result.reservedPhotos || 0)));
-  if (result.legacyUsed) add('Já cobertas pela cota anterior', photos(result.legacyUsed));
+  if (result.legacyUsed) add('Cobertas pelo saldo anterior', photos(result.legacyUsed));
   if (result.reservedPhotos) add('Em processamento', photos(result.reservedPhotos));
   add('Saldo disponível', result.dailyLimit ? result.remainingPhotos + ' de ' + result.dailyLimit + ' fotos' : '0 fotos');
-  if (base) add('Renovação', 'À meia-noite (Brasília)');
+  if (base && !result.bonusPhotos) add('Renovação', 'À meia-noite (Brasília)');
   node.append(details);
   if (!base) {
     const info=document.createElement('p');
-    info.textContent='O saldo Free começa zerado todos os dias. Cada vídeo confirmado libera 10 fotos até a meia-noite de Brasília.';
+    info.textContent='O saldo Free começa zerado todos os dias. Cada vídeo confirmado libera 10 fotos.';
     node.append(info);
   }
   if (result.bonusPhotos > 0) {
@@ -278,8 +278,14 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   remove.onclick=async()=>{
     if(!session || busy || deleting || playing) return;
     const current=session, run=generation;
+    function cancelled() {
+      if (run!==generation || session!==current) return;
+      busy=false;
+      render();
+      toast('Exclusão cancelada. Sua conta foi mantida.', 'info');
+    }
     deleting=true;
-    render();
+    render('Aguardando confirmação…');
     try {
       const yes=await confirmDialog({
         title:'Excluir minha conta do PhotoKairos?',destructive:true,okLabel:'Excluir minha conta',
@@ -288,15 +294,13 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
           '\n\nSua conta Google, fotos e arquivos ZIP serão preservados.',
         callouts:[{tone:'warning',title:'Exclusão permanente',text:'Não é possível desfazer. Se entrar novamente, será criada uma conta Free.'}]
       });
-      if(!yes || session!==current || run!==generation) return;
+      if(session!==current || run!==generation) return;
+      if(!yes) return cancelled();
       busy=true;
-      render('Excluindo a conta…');
-      const deleted=await runDeletion({android,session:current,ask:confirmDialog,
-        valid:()=>session===current && generation===run});
-      if(!deleted) {
-        if(run===generation) {busy=false;render('Exclusão cancelada. Sua conta foi mantida.');}
-        return;
-      }
+      const valid=()=>session===current && generation===run;
+      const deleted=await runDeletion({android,session:current,ask:confirmDialog,valid,
+        status:note=>{ if(valid()) render(note); }});
+      if(!deleted) return cancelled();
       if(session!==current || run!==generation) return;
       try { clearAccountUsage(accountId); } catch {}
       deleting=false;
@@ -306,7 +310,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
     } catch(error) {
       if(run!==generation) return;
       busy=false;
-      if(error.code==='CANCELLED') return render('Exclusão cancelada. Sua conta foi mantida.');
+      if(error.code==='CANCELLED') return cancelled();
       const note=deletionError(error);
       if(error.status===401) await leave(true);
       else render(note);
@@ -382,7 +386,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
           await leave(true);
           throw new Error('Sessão expirada. Entre novamente em Minha conta.');
         }
-        throw new Error(explain(error,'Não foi possível consultar a cota. Verifique a conexão e atualize Minha conta.'));
+        throw new Error(explain(error,'Não foi possível consultar o saldo. Verifique a conexão e atualize Minha conta.'));
       }
     }
   };

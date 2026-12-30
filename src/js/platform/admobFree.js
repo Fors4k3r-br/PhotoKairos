@@ -42,12 +42,12 @@ export function assertFreeQuotaStorage() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed.date !== 'string' || !Number.isFinite(Number(parsed.count)) || Number(parsed.count) < 0) {
-        throw new Error('Registro da cota diária inválido.');
+        throw new Error('Registro de créditos inválido.');
       }
     }
     return true;
   } catch (error) {
-    const wrapped = new Error(`Não foi possível validar a cota diária do PhotoKairos Free. Nenhuma foto foi processada. ${error?.message || ''}`.trim());
+    const wrapped = new Error(`Não foi possível validar o saldo do PhotoKairos Free. Nenhuma foto foi processada. ${error?.message || ''}`.trim());
     wrapped.code = 'free-quota-storage-unavailable';
     throw wrapped;
   }

@@ -15,11 +15,12 @@ export async function removeWithProof({session, valid, send=deleteAccount, proof
   return true;
 }
 
-export async function runDeletion({android,session,valid,ask}) {
+export async function runDeletion({android,session,valid,ask,status}) {
   const dialog=document.getElementById('accountOperation');
   const close=dialog.querySelector('[data-close]');
   const google=document.getElementById('operationGoogle');
   function display(title,text,cancellable=false) {
+    status(title);
     document.getElementById('operationTitle').textContent=title;
     document.getElementById('operationText').textContent=text;
     close.hidden=!cancellable;
@@ -30,7 +31,7 @@ export async function runDeletion({android,session,valid,ask}) {
   close.onclick=()=>dialog.close();
   const progress=()=>display('Excluindo sua conta…','Aguarde a confirmação do servidor.');
   const proof=async()=>{
-    display('Confirme sua identidade','Escolha '+session.email+' no Google para continuar.',!android);
+    display('Confirmando sua identidade…','Escolha '+session.email+' no Google para continuar.',!android);
     if (android) return (await signInAndroid()).idToken;
     return new Promise((resolve,reject)=>{
       let active=true;
@@ -42,11 +43,12 @@ export async function runDeletion({android,session,valid,ask}) {
   };
   const confirm=()=>{
     dialog.close();
+    status('Aguardando confirmação…');
     return ask({title:'Confirmar exclusão definitiva?',text:'Excluir a conta '+session.email+' e seus dados do PhotoKairos? Esta ação não pode ser desfeita.',
       destructive:true,okLabel:'Excluir minha conta'});
   };
   try {
-    progress();
+    display('Verificando solicitação…','Aguarde a resposta do servidor.');
     return await removeWithProof({session,valid,proof,confirm,progress});
   } finally {
     dialog.onclose=null;

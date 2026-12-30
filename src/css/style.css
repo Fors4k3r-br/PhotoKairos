@@ -226,11 +226,16 @@ html.capacitor-android .app-header { padding-top: 14px; }
 .progress-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
 .progress-head strong { min-width:0; font-size:.96rem; font-weight:650; overflow-wrap:anywhere; }
 .progress-head .pct:not(:empty)::before { content:' · '; }
-.progress-time, .progress-detail, .progress-file { font-size:.84rem; line-height:1.45; margin:3px 0 0; }
+.progress-time, .progress-elapsed, .progress-speed, .progress-detail, .progress-file { font-size:.84rem; line-height:1.45; margin:3px 0 0; }
 .progress-time { margin-top:7px; }
-.progress-file, .progress-time { color:var(--muted); }
-.progress-time .eta { color:var(--text); font-weight:600; }
+.progress-file, .progress-time, .progress-elapsed, .progress-speed { color:var(--muted); }
+.progress-time .eta, .progress-elapsed .elapsed, .progress-speed .speed { color:var(--text); font-weight:600; }
 .progress-file { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media (max-height:500px) {
+  .progress-dock .progress { max-height:65dvh; overflow-y:auto; padding-block:8px; }
+  .progress-head { margin-bottom:5px; }
+  .progress-dock .progress p { line-height:1.25; margin-top:2px; }
+}
 .progress-file bdi { font-family:ui-monospace,monospace; }
 .progress-cancel-btn {
   flex:none; min-height:40px; padding:0 12px; border-radius:10px; font-size:.85rem;

@@ -1,3 +1,4 @@
+import {createMetrics,duration,formatRate} from '../src/js/progressMetrics.js';
 import {plural} from "../src/js/utils.js";
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,28 +15,52 @@ function extract(name) {
 }
 for (const id of ['loadProgress','saveProgress']) {
   const block = html.split('id="'+id+'"')[1].split('\n  </div>')[0];
-  const lines = [...block.matchAll(/<p class="progress-\w+">([^:]+):/g)].slice(0,3);
-  assert.deepEqual(lines.map(match => match[1]), ['Tempo estimado','Etapa','Arquivo']);
+  const lines = [...block.matchAll(/<p class="progress-\w+"[^>]*>([^:]+):/g)];
+  assert.deepEqual(lines.map(match => match[1]), ['Tempo estimado','Tempo decorrido','Velocidade atual','Etapa','Arquivo']);
   const nodes = {};
-  const fake = () => ({classList:{toggle(){}},style:{},setAttribute(){},removeAttribute(){}});
-  let now=0;
+  const fake = () => ({classList:{toggle(){},remove(){}},style:{},setAttribute(){},removeAttribute(){}});
+  let now=0,tick;
   const make = runInNewContext('('+extract('makeProgress')+')', {
     $: selector => nodes[selector] ??= fake(), sessionBusy:false,
-    performance:{now:()=>now}, clearTimeout
+    performance:{now:()=>now}, clearTimeout,setTimeout,createMetrics,
+    setInterval(fn){tick=fn;return 1;},clearInterval(){tick=null;}
   });
   const progress = make({...fake(),id});
+  progress.set(null,'Preparando');
+  now=2000;
+  tick();
+  assert.equal(nodes['.elapsed'].textContent,'2 s');
+  assert.equal(nodes['.speed'].textContent,'Calculando…');
   progress.set(0,'Iniciando');
   assert.equal(nodes['.eta'].textContent,'Calculando…');
   assert.equal(nodes.bdi.textContent,'—');
-  now=3000;
+  if (id==='loadProgress') progress.set(0,'Verificando',1,8,'primeira.jpg');
+  now=5000;
   progress.set(.25,'Verificando',2,8,'foto.jpg');
   assert.equal(nodes['.eta'].textContent,'Cerca de 9 s');
+  assert.equal(nodes['.speed'].textContent,id==='saveProgress'?'40 fotos/min':'20 fotos/min');
+  assert.equal(nodes['.elapsed'].textContent,'5 s');
   assert.equal(nodes['.stage'].textContent,'Verificando');
   assert.equal(nodes.bdi.textContent,'foto.jpg');
   progress.set(1,'Concluído');
   assert.equal(nodes['.eta'].textContent,'0 s');
+  assert.equal(tick,null);
+  progress.hide();
+  progress.set(0,'Novo lote');
+  assert.equal(nodes['.elapsed'].textContent,'0 s');
+  progress.hide();
+  assert.equal(tick,null);
   assert.equal(nodes.bdi.textContent,'—');
 }
+assert.equal(duration(3661),'1 h 01 min 01 s');
+assert.equal(formatRate(2.5),'2,5 fotos/s');
+const metrics=createMetrics(0,true);
+metrics.update(0,0,0,0,'');
+metrics.update(10000,.1,10,100,'');
+metrics.update(20000,.2,20,100,'');
+metrics.update(23000,.5,50,100,'');
+assert.equal(metrics.read(23000).eta,'Cerca de 16 s');
+assert.equal(metrics.read(23000).speed,'3,1 fotos/s');
 assert.match(extract('updateChrome'),/toggle\('result-actions', state.step === 4 && !!state.results\)/);
 assert.match(css,/\.result-actions #backBtn, \.result-actions #nextBtn\s*\{[^}]*min-width:min-content;[^}]*overflow-wrap:normal;/);
 

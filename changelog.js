@@ -1,7 +1,15 @@
-export const APP_VERSION = '0.7.16';
-export const APP_BUILD = 116;
+export const APP_VERSION = '0.7.17';
+export const APP_BUILD = 117;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.17', build: 117, date: '2026-12-30',
+    changes: [
+      'As barras de carregamento e salvamento mostram o tempo decorrido, a velocidade atual e uma previsão baseada no progresso recente.',
+      'Os avisos usam o saldo de créditos e a conta mostra a validade dos créditos uma única vez.',
+      'A exclusão distingue verificação, identificação pelo Google e confirmação final. O cancelamento exibe um aviso central.'
+    ]
+  },
   {
     version: '0.7.16', build: 116, date: '2026-12-28',
     changes: [

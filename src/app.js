@@ -1,3 +1,4 @@
+import { createMetrics } from './js/progressMetrics.js';
 import { explain as accountError } from './js/account/api.js';
 import { messageBody, emphasize, installMessageLayout, layoutActions } from './js/messages.js';
 import {packSession,unpackSession} from './js/sessionZip.js';
@@ -319,7 +320,14 @@ function chooseGpsReplacement(items, otherCount) {
    Barras de progresso
    ============================================================ */
 function makeProgress(root) {
-  let hideTimer, started = null;
+  let hideTimer, tick, metrics, waitingForPicker = false;
+  const elapsed = $('.elapsed',root), speed = $('.speed',root);
+  function paintMetrics(now) {
+    const labels = metrics.read(now);
+    if (eta.textContent !== labels.eta) eta.textContent = labels.eta;
+    if (elapsed.textContent !== labels.elapsed) elapsed.textContent = labels.elapsed;
+    if (speed.textContent !== labels.speed) speed.textContent = labels.speed;
+  }
   const label = $('.label', root), pct = $('.pct', root);
   const track = $('.progress-track', root), bar = $('.bar', root);
   const stage = $('.stage', root), eta = $('.eta', root);
@@ -331,8 +339,14 @@ function makeProgress(root) {
       clearTimeout(hideTimer);
       const now = performance.now();
       const preparing = fraction === null;
-      if (!api.active || preparing) started = null;
-      if (!preparing && started === null) started = now;
+      if (!api.active || waitingForPicker) {
+        clearInterval(tick);
+        metrics = createMetrics(now, root.id === 'saveProgress');
+        tick = setInterval(() => paintMetrics(performance.now()), 1000);
+      }
+      waitingForPicker = preparing && text.startsWith('Aguardando seleção');
+      metrics.update(now, fraction, index, total, text);
+      if (fraction === 1) clearInterval(tick);
       api.active = true;
       root.classList.toggle('preparing', preparing);
       const value = fraction >= 1 ? 100 : Math.min(99, Math.max(0, Math.round(fraction * 100)));
@@ -348,17 +362,12 @@ function makeProgress(root) {
       api.refresh();
       filename.textContent = name || '—';
       fileLine.title = name;
-      const elapsed = (now - started) / 1000;
-      eta.textContent = value === 100 ? '0 s' : 'Calculando…';
-      if (fraction > 0 && fraction < 1 && elapsed >= 1.5 && index > 1) {
-        const seconds = Math.max(1, Math.round(elapsed * (1 - fraction) / fraction));
-        const duration = seconds < 60 ? seconds + ' s' : Math.round(seconds / 60) + ' min';
-        eta.textContent = 'Cerca de ' + duration;
-      }
+      paintMetrics(now);
     },
     refresh() { stage.textContent = api.base + api.suffix; },
     hide(delay = 0) {
       clearTimeout(hideTimer);
+      clearInterval(tick);
       api.active = false;
       api.suffix = '';
       hideTimer = setTimeout(() => {
@@ -4524,7 +4533,7 @@ async function exportCopies(results, maxCount = null, quota = null) {
   }
   for (const { item, date } of allPairs.slice(processed)) {
     upsertExportResult(results, { id: item.id, name: item.file.name, oldDate: formatExifDate(item.metadataDate, true) || '', newDate: formatDate(date, true), gpsStatus: item.gpsStatus || 'not_checked', ok: false, savedAs: '', confirmed: '', outcome: exportCancelRequested ? 'cancelled' : stopReason && !quotaStopped ? 'interrupted' : 'pending',
-      error: exportCancelRequested ? 'Processamento cancelado antes desta foto.' : stopReason || 'Foto não processada nesta execução por limite de cota.' });
+      error: exportCancelRequested ? 'Processamento cancelado antes desta foto.' : stopReason || 'Foto pendente por falta de créditos.' });
   }
 }
 
@@ -4714,7 +4723,7 @@ async function exportReplace(results, maxCount = null, quota = null) {
   }
   for (const { item, date } of allPairs.slice(processed)) {
     upsertExportResult(results, { id: item.id, name: item.file.name, oldDate: formatExifDate(item.metadataDate, true) || '', newDate: formatDate(date, true), gpsStatus: item.gpsStatus || 'not_checked', ok: false, savedAs: '', confirmed: '', outcome: exportCancelRequested ? 'cancelled' : stopReason && !quotaStopped ? 'interrupted' : 'pending',
-      error: exportCancelRequested ? 'Processamento cancelado antes desta foto.' : stopReason || 'Foto não processada nesta execução por limite de cota.' });
+      error: exportCancelRequested ? 'Processamento cancelado antes desta foto.' : stopReason || 'Foto pendente por falta de créditos.' });
   }
 }
 
@@ -4782,9 +4791,9 @@ async function runExport() {
       if (!process) return;
     }
     if (quota.remaining === 0) {
-      await confirmDialog({ title: 'Saldo diário esgotado', tone:'warning',
+      await confirmDialog({ title: 'Sem créditos disponíveis', tone:'warning',
         informational: true,
-        text: 'Sem créditos disponíveis. Cada vídeo confirmado libera 10 fotos até a meia-noite de Brasília. Se a opção de vídeo estiver indisponível, tente mais tarde.',
+        text: 'Cada vídeo confirmado libera 10 fotos até a meia-noite de Brasília. Se a opção de vídeo estiver indisponível, tente mais tarde.',
         okLabel: 'Entendi' });
       return;
     }

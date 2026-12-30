@@ -51,7 +51,7 @@ for(const rewardCount of [9,10,11]) {
   assert.equal(accepted.watches,1);
   assert.equal(accepted.available,11);
   assert.equal(accepted.prompts[0].title.includes('expiram'),rewardCount>=10);
-  assert.match(accepted.prompts[0].callouts[0].text,/não acumulam/);
+  assert.match(accepted.prompts[0].callouts[0].text,/não são cumulativos/);
   assert.equal(accepted.prompts[0].tone,rewardCount>=10?'warning':'info');
   assert.equal((await simulate(0,1,[false],{status})).watches,0);
 }
@@ -79,3 +79,4 @@ try {
 const shortage=await simulate(31,0,[false],{status:async()=>({rewardCount:9,rewardWarningAt:10,remainingPhotos:0})});
 assert.match(shortage.prompts[0].text,/4 anúncios/);
 assert.equal((await simulate(2,2,[true],{status:async()=>({rewardCount:10,rewardWarningAt:10,remainingPhotos:2})})).process,true);
+assert.match(run.prompts[0].text,/no seu saldo de hoje/);
