@@ -26,6 +26,8 @@ for (const id of ['loadProgress','saveProgress']) {
     setInterval(fn){tick=fn;return 1;},clearInterval(){tick=null;}
   });
   const progress = make({...fake(),id});
+  let report;
+  if (id==='saveProgress') progress.report=event=>report=event;
   progress.set(null,'Preparando');
   now=2000;
   tick();
@@ -42,6 +44,11 @@ for (const id of ['loadProgress','saveProgress']) {
   assert.equal(nodes['.elapsed'].textContent,'5 s');
   assert.equal(nodes['.stage'].textContent,'Verificando');
   assert.equal(nodes.bdi.textContent,'foto.jpg');
+  if(id==='saveProgress') {
+    assert.deepEqual({...report},{label:'Foto 2 de 8 · 25%',percent:25,stage:'Verificando',file:'foto.jpg',
+      eta:'Cerca de 9 s',elapsed:'5 s',speed:'40 fotos/min'});
+    assert.equal(progress.elapsed(),report.elapsed);
+  }
   progress.set(1,'Concluído');
   assert.equal(nodes['.eta'].textContent,'0 s');
   assert.equal(tick,null);

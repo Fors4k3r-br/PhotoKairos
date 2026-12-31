@@ -1,7 +1,14 @@
-export const APP_VERSION = '0.7.17';
-export const APP_BUILD = 117;
+export const APP_VERSION = '0.7.18';
+export const APP_BUILD = 118;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.18', build: 118, date: '2026-12-31',
+    changes: [
+      'Nos APKs Free e Pro, a criação de cópias pode continuar ao trocar de aplicativo ou bloquear a tela.',
+      'A notificação de progresso mostra a foto atual, o percentual, os tempos, a velocidade, a etapa e o arquivo. Permite abrir o aplicativo, cancelar o lote e consultar o resultado.'
+    ]
+  },
   {
     version: '0.7.17', build: 117, date: '2026-12-30',
     changes: [

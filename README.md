@@ -95,3 +95,19 @@ A exceção vale apenas para Android PWA + fotos JPEG importadas de ZIP. A ocorr
 ## v0.6.86
 
 Correção da validação de leitura GPS no Android PWA para JPEGs importados de ZIP: a exceção aceita somente os dois bytes de referência GPS que retornam como `0x00`, após confirmar que todos os demais bytes e o tamanho permanecem idênticos. A mesma classificação é aplicada à leitura pelo handle original e pelo handle reaberto. APK/SAF e Desktop PWA permanecem fora da exceção.
+
+## Cópias em segundo plano nos APKs
+
+Os workflows Free e Pro registram o plugin de cópias e executam `node scripts/install-copy-service.mjs` depois de gerar a Activity. O Android usa um serviço em primeiro plano durante a cópia para uma pasta SAF. No Android 15 ou superior o tipo é `mediaProcessing`. Nas versões anteriores com suporte a tipos de serviço, o processamento de arquivos locais usa `dataSync`.
+
+O serviço libera uma foto por vez, mantém o processador ativo durante o trabalho e publica uma notificação silenciosa. O motor EXIF e a verificação da gravação continuam na sessão do Capacitor. A tela e a notificação compartilham a medição de progresso. O sistema pode abreviar o nome do arquivo ou ocultar linhas conforme a tela e o tamanho da fonte. O nome do arquivo pode aparecer na notificação expandida.
+
+É possível minimizar o aplicativo ou bloquear a tela depois de iniciar as cópias. Mantenha a tarefa nos recentes. Encerrar a tarefa, forçar a parada, perder o processo ou reiniciar o aparelho pode interromper o lote. Não há retomada persistente nesta etapa. Substituição de originais, importação e exportação do ZIP de sessão e processamento no navegador seguem os fluxos anteriores.
+
+### Roteiro de validação no aparelho
+
+1. Na primeira cópia, permita notificações no Android 13 ou superior. Em um segundo teste, desative as notificações. Confira se o aviso aparece e o lote ainda pode ser acompanhado no aplicativo.
+2. Use uma pasta vazia. Teste Free Demo com 25 fotos e 20 créditos. Após o início, alterne para outro aplicativo, expanda a notificação e depois bloqueie a tela. Ao retornar, confira 20 cópias, 5 pendências e o saldo. Obtenha mais créditos no aplicativo e conclua as pendentes. Confira o total sem duplicações e o consumo no D1 de demonstração.
+3. No Pro, repita com um lote grande e uma sessão restaurada. Confira os nomes, datas e GPS e os cinco campos da notificação. Toque em Abrir aplicativo para verificar a mesma sessão.
+4. Cancele pela notificação durante outro lote. Confira os arquivos concluídos, a ausência de cópias incompletas e a liberação do saldo reservado para uma cópia cancelada. Comece outro lote e confira se o contador reinicia.
+5. Verifique a notificação final de sucesso e de processamento parcial. Ao substituir originais, confirme que o serviço de cópias permanece inativo.

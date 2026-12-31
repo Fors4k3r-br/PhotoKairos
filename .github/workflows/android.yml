@@ -289,6 +289,7 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   registerPlugin(PhotoKairosSAFPlugin.class);
+                  registerPlugin(br.com.photokairos.copies.CopyPlugin.class);
                   registerPlugin(PhotoKairosGooglePlugin.class);
                   super.onCreate(savedInstanceState);
                   getWindow().getDecorView().setBackgroundColor(Color.parseColor("#172033"));
@@ -311,6 +312,7 @@ jobs:
           fs.writeFileSync(mainActivityPath, patchedMain, 'utf8');
           console.log(`MainActivity.java atualizado em ${mainActivityPath}`);
           NODE
+          node scripts/install-copy-service.mjs
 
           if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
             B64=$(printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d ' \r\n\t"')

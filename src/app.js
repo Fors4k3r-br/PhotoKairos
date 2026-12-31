@@ -1,3 +1,4 @@
+import { beginCopies, summary as copySummary } from './js/platform/backgroundCopies.js';
 import { createMetrics } from './js/progressMetrics.js';
 import { explain as accountError } from './js/account/api.js';
 import { messageBody, emphasize, installMessageLayout, layoutActions } from './js/messages.js';
@@ -327,6 +328,8 @@ function makeProgress(root) {
     if (eta.textContent !== labels.eta) eta.textContent = labels.eta;
     if (elapsed.textContent !== labels.elapsed) elapsed.textContent = labels.elapsed;
     if (speed.textContent !== labels.speed) speed.textContent = labels.speed;
+    api.report?.({...labels, label:label.textContent+' · '+pct.textContent,
+      percent:parseInt(pct.textContent,10)||0, stage:stage.textContent, file:filename.textContent});
   }
   const label = $('.label', root), pct = $('.pct', root);
   const track = $('.progress-track', root), bar = $('.bar', root);
@@ -334,6 +337,7 @@ function makeProgress(root) {
   const fileLine = $('.progress-file', root), filename = $('bdi', fileLine);
   const api = {
     base: '', suffix: '', active: false,
+    elapsed: () => metrics.read(performance.now()).elapsed,
     visible: () => !root.hidden,
     set(fraction, text, index = 0, total = 0, name = '') {
       clearTimeout(hideTimer);
@@ -4482,7 +4486,7 @@ function upsertExportResult(results, result) {
   else results.push(result);
 }
 
-async function exportCopies(results, maxCount = null, quota = null) {
+async function exportCopies(results, maxCount = null, quota = null, service = null) {
   const allPairs = getNamedExportPairs().filter(pair => !state.retryIds || state.retryIds.has(pair.item.id));
   const pairs = Number.isInteger(maxCount) && maxCount >= 0 ? allPairs.slice(0, maxCount) : allPairs;
   const total = pairs.length;
@@ -4494,6 +4498,11 @@ async function exportCopies(results, maxCount = null, quota = null) {
     : { write: [0, 'gravando a data'], verify: [0.5, 'verificando'], save: [0.9, 'enviando para download'] };
 
   for (let i = 0; i < total; i++) {
+    if (exportCancelRequested) break;
+    if (service && !await service.advance(i,total)) {
+      if (!exportCancelRequested) stopReason = 'Serviço de processamento interrompido.';
+      break;
+    }
     if (exportCancelRequested) break;
     let reservation = null;
     if (quota) {
@@ -4535,6 +4544,7 @@ async function exportCopies(results, maxCount = null, quota = null) {
     upsertExportResult(results, { id: item.id, name: item.file.name, oldDate: formatExifDate(item.metadataDate, true) || '', newDate: formatDate(date, true), gpsStatus: item.gpsStatus || 'not_checked', ok: false, savedAs: '', confirmed: '', outcome: exportCancelRequested ? 'cancelled' : stopReason && !quotaStopped ? 'interrupted' : 'pending',
       error: exportCancelRequested ? 'Processamento cancelado antes desta foto.' : stopReason || 'Foto pendente por falta de créditos.' });
   }
+  return !!stopReason && !quotaStopped;
 }
 
 async function readIntegrityByteWindow(file, mismatchOffset, radius = 32) {
@@ -4829,10 +4839,21 @@ async function runExport() {
   state.exporting = true;
   ++reviewSequence;
   $('#reviewQuota').hidden = true;
-  await setKeepScreenOn(true);
+  let service = null;
+  if (isNativeAndroid && state.mode === 'copy' && destinationHandle?.kind === 'saf-tree') {
+    service = await beginCopies({
+      warn: message => toast(message, 'warn'),
+      cancel: () => {
+        exportCancelRequested = true;
+        if (cancelSaveBtn) cancelSaveBtn.disabled = true;
+      }
+    });
+  }
+  if (!service) await setKeepScreenOn(true);
+  saveProgress.report = service?.paint;
   if (cancelSaveBtn) {
     cancelSaveBtn.hidden = false;
-    cancelSaveBtn.disabled = false;
+    cancelSaveBtn.disabled = exportCancelRequested;
   }
   const saveForm = $('#saveForm');
   const resCard = $('#resultCard');
@@ -4851,14 +4872,18 @@ async function runExport() {
       protectedGps: true, gpsStatus: 'redacted', error: 'Dados GPS zerados/incompletos na leitura; original protegido e não substituído.'
     });
   }
+  let interrupted = false;
   const wasCancelled = () => exportCancelRequested;
   try {
     if (state.mode === 'replace') await exportReplace(results, allowedBatchCount, quota);
-    else await exportCopies(results, allowedBatchCount, quota);
+    else interrupted = await exportCopies(results, allowedBatchCount, quota, service);
   } catch (err) {
+    interrupted = true;
     toast(`Erro inesperado: ${err.message}`, 'error');
   } finally {
     const cancelled = wasCancelled();
+    saveProgress.report = null;
+    if (service) await service.finish(copySummary(results,cancelled,interrupted,saveProgress.elapsed()));
     state.exporting = false;
     if (cancelSaveBtn) {
       cancelSaveBtn.hidden = true;
