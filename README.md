@@ -102,6 +102,12 @@ Ao salvar, aguarde **Lote preparado** antes de minimizar, bloquear a tela ou ret
 
 Depois da preparação, o serviço Android controla a fila, a autorização da conta, as reservas, a gravação SAF e a conferência dos arquivos. A notificação é silenciosa e pode exibir o nome do arquivo. O relógio da notificação mede a execução do serviço. A tela passa a exibir as medições nativas quando a fila é entregue ao Android. No Android 13 ou superior, permita notificações para acompanhar o progresso fora do aplicativo.
 
+### Conexão durante a gravação de cópias
+
+- No Pro, espere a confirmação de que o lote está preparado. A licença é validada a cada início do serviço, inclusive após parada forçada. As cópias locais já autorizadas continuam sem rede enquanto o serviço estiver ativo. Uma pasta na nuvem pode exigir conexão.
+- No Free, falhas temporárias fazem o serviço repetir a mesma solicitação após 1, 2, 4, 8 e depois 10 segundos por tentativa. A espera automática dura até dez minutos por operação, além de eventual requisição em andamento. O tempo de espera fica fora das métricas. Se o prazo acabar, use **Retomar lote** após a reconexão.
+- Cancelar impede novas gravações. Se a última foto já foi gravada, o serviço ainda tenta confirmar o débito. Uma reserva sem gravação e sem resposta pode ficar bloqueada até expirar no servidor (15 minutos).
+
 ### Recuperação
 
 - Retirar o aplicativo dos recentes mantém o serviço independente da Activity. Se o sistema encerrar o processo, o aparelho reiniciar ou o usuário forçar a parada, reabra o APK com a mesma conta e conexão. A restauração automática ocorre na abertura após a validação da conta. O aplicativo não inicia sozinho no boot.
@@ -114,7 +120,7 @@ Depois da preparação, o serviço Android controla a fila, a autorização da c
 
 1. Free Demo, 30 fotos, pasta vazia e saldo suficiente. Após a preparação, minimize, depois bloqueie por cinco minutos. Confira o número de arquivos, o resultado e a diferença de saldo antes e depois.
 2. Repita retirando o aplicativo dos recentes. Abra a notificação durante o lote e depois da conclusão. Verifique a barra única nas duas apresentações, os tempos, a velocidade, a etapa e o arquivo.
-3. Em outro lote, após a preparação, desligue a internet e aguarde a interrupção. Reconecte e reabra o APK. Confira o CSV, o diagnóstico, os nomes e a inexistência de débitos e cópias duplicados no ambiente de teste.
+3. No Free, desligue a internet durante a gravação, aguarde 30 segundos e reconecte sem reabrir o APK. Confirme a retomada e repita cancelando durante a espera. No Pro, corte a rede depois de iniciar a gravação e confira se o lote local termina com a tela bloqueada. Confira o CSV, o diagnóstico, os nomes e a inexistência de débitos e cópias duplicados no ambiente de teste.
 4. Teste saldo parcial e anúncio, cancelamento pela notificação, recusa de notificações, reinício do aparelho e uma pasta cuja permissão tenha expirado. No Pro, inclua uma sessão restaurada de ZIP. Confira também as datas e o GPS.
 
 ### Teste da fila Java
@@ -122,7 +128,7 @@ Depois da preparação, o serviço Android controla a fila, a autorização da c
 O teste usa JDK 21 e org.json 20250517 no classpath. Execute em uma pasta temporária de classes. O teste simula o servidor e a gravação. Não requer conta Google ou D1.
 
 ```sh
-javac -cp json-20250517.jar -d classes android-copies/CopyJob.java scripts/CopyJobTest.java
+javac -cp json-20250517.jar -d classes android-copies/CopyJob.java android-copies/CopyRetry.java scripts/CopyJobTest.java
 java -ea -cp json-20250517.jar:classes br.com.photokairos.copies.CopyJobTest
 ```
 

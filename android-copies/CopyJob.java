@@ -29,7 +29,20 @@ final class CopyJob {
         job.put("state",state).put("reason",reason);
         port.persist(job);
     }
-    void execute() throws Exception {
+    static boolean authorizedPro(boolean proApk,String account,JSONObject status) throws Exception {
+        if(!account.equals(status.getString("accountId")))
+            throw new Pause("Entre com a conta que iniciou o lote.");
+        if(proApk && !status.getBoolean("unlimited"))
+            throw new Pause("Este lote exige uma conta Pro.");
+        return proApk;
+    }
+
+    void cancelRemaining() throws Exception {
+        save("cancelled","Cancelamento solicitado.");
+        for(int i=0;i<job.getJSONArray("rows").length();i++)port.remove(i);
+    }
+
+    void execute(boolean authorizedPro) throws Exception {
         JSONArray rows=job.getJSONArray("rows");
         int remaining=job.getInt("allow");
         save("running","");
@@ -37,6 +50,7 @@ final class CopyJob {
             JSONObject r=rows.getJSONObject(i);
             if(r.optBoolean("ok") || r.has("error")) {port.remove(i);continue;}
             String name=r.getString("output");
+            if(authorizedPro && !r.has("held"))r.put("held",false);
             if (!r.has("op")) {
                 if(port.cancelled()) break;
                 if(remaining<=0){save("pending","Saldo insuficiente.");return;}
@@ -70,8 +84,8 @@ final class CopyJob {
                 port.persist(job);
             }
             boolean ok=r.optBoolean("verified");
-            port.progress(i,rows.length(),"Confirmando a operação",name);
             if(r.getBoolean("held")) {
+                port.progress(i,rows.length(),"Confirmando a operação",name);
                 try {port.settle(op,ok);}
                 catch(Limit expired) {
                     // Apenas a rejeição explícita do servidor prova que a reserva expirou

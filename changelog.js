@@ -1,7 +1,15 @@
-export const APP_VERSION = '0.7.19';
-export const APP_BUILD = 119;
+export const APP_VERSION = '0.7.20';
+export const APP_BUILD = 120;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.20', build: 120, date: '2027-01-01',
+    changes: [
+      'No APK Free, a fila de cópias aguarda a conexão por até dez minutos e tenta continuar em segundo plano. É possível cancelar durante a espera.',
+      'No APK Pro, a licença é validada no início da execução e as cópias locais seguem sem consultas por foto.',
+      'Nos APKs, a tela e a notificação indicam a espera sem contar a pausa na velocidade ou na previsão. A revisão vazia fica oculta durante a gravação.'
+    ]
+  },
   {
     version: '0.7.19', build: 119, date: '2026-12-31',
     changes: [

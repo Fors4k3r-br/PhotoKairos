@@ -25,7 +25,7 @@ export function install(root='android/app') {
     writeFileSync(manifest,xml);
   }
   for (const [file,path] of Object.entries({
-    "CopyJob.java":"java/br/com/photokairos/copies","CopyStore.java":"java/br/com/photokairos/copies","CopyIO.java":"java/br/com/photokairos/copies",
+    "CopyRetry.java":"java/br/com/photokairos/copies","CopyJob.java":"java/br/com/photokairos/copies","CopyStore.java":"java/br/com/photokairos/copies","CopyIO.java":"java/br/com/photokairos/copies",
     'CopyPlugin.java':'java/br/com/photokairos/copies','CopyService.java':'java/br/com/photokairos/copies',
     'ic_copy_status.xml':'res/drawable','copy_progress.xml':'res/layout'
   })) {

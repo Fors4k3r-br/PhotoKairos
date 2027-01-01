@@ -79,6 +79,7 @@ public class CopyPlugin extends Plugin {
             CopyService s=CopyService.current;
             if(s!=null && s.account.equals(call.getString("account"))){
                 reply.put("active",true);
+                reply.put("authorized",s.authorized);
                 reply.put("id",s.id);
                 JSObject data=new JSObject(s.last.toString());
                 data.put("elapsed",CopyService.time(s.elapsed()/1000));

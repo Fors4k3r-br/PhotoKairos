@@ -23,12 +23,47 @@ public final class CopyService extends Service {
     private volatile boolean interrupted;
     volatile JSObject last=new JSObject();
     private volatile long started,base,refreshed;
+    private final Object signal=new Object();
+    private volatile boolean waiting;
+    volatile boolean authorized;
+    private JSObject prior;
+    final CopyRetry retry=new CopyRetry(new CopyRetry.Monitor(){
+        public long now(){return SystemClock.elapsedRealtime();}
+        public boolean stopRequested(){return stopping;}
+        public void showWait(boolean server){
+            if(!waiting)prior=last;
+            waiting=true;
+            JSObject p=new JSObject();
+            p.put("label",prior.optString("label","Validando conta…"));
+            p.put("file",prior.optString("file","—"));
+            p.put("index",prior.optInt("index"));
+            p.put("total",prior.optInt("total"));
+            p.put("percent",prior.optInt("percent"));
+            p.put("eta","Pausado");
+            p.put("speed","Pausada");
+            p.put("waiting",true);
+            p.put("stage",stopping?"Aguardando conexão para confirmar a última operação…":server?"Aguardando resposta do servidor…":"Aguardando conexão com a internet…");
+            last=p;
+            main.post(CopyService.this::refresh);
+        }
+        public void sleepFor(long ms) throws InterruptedException {
+            synchronized(signal){
+                if(lost())throw new InterruptedException();
+                signal.wait(ms);
+            }
+        }
+        public void restored(){
+            waiting=false;
+            last=prior;
+            main.post(CopyService.this::refresh);
+        }
+    });
     private int initial=-1;
     private volatile int total;
     private final Runnable clock=new Runnable(){
         @Override public void run(){
             if(current!=CopyService.this)return;
-            if(total>0 && SystemClock.elapsedRealtime()-refreshed>=1000)refresh();
+            if(!waiting && total>0 && SystemClock.elapsedRealtime()-refreshed>=1000)refresh();
             main.postDelayed(this,1000);
         }
     };
@@ -53,7 +88,8 @@ public final class CopyService extends Service {
         int limit=call.getInt("limit",0);
         interrupted=false;
         stopping=id.equals(getSharedPreferences("copy_control",MODE_PRIVATE).getString("cancel",""));
-        started=SystemClock.elapsedRealtime();
+        authorized=false;
+        started=retry.active(SystemClock.elapsedRealtime());
         base=refreshed=0;
         initial=-1;
         total=0;
@@ -111,9 +147,22 @@ public final class CopyService extends Service {
             base=j.optLong("elapsed");
             CopyIO io=new CopyIO(this,j,token);
             worker=new CopyJob(j,io);
-            io.authorize();
-            if(limit>0)j.put("allow",limit);
-            worker.execute();
+            try {
+                boolean pro=io.authorize();
+                authorized=true;
+                if(limit>0)j.put("allow",limit);
+                worker.execute(pro);
+            }catch(CopyRetry.Cancelled cancelled){
+                // Não descartar uma cópia de uma execução anterior ainda sem recibo.
+                boolean unsettled=false;
+                JSONArray queue=j.getJSONArray("rows");
+                for(int i=0;i<queue.length();i++){
+                    JSONObject row=queue.getJSONObject(i);
+                    if(!row.optBoolean("ok") && row.has("uri"))unsettled=true;
+                }
+                if(unsettled)throw new CopyJob.Pause("Cancelamento solicitado. Reconecte para confirmar a última cópia.");
+                worker.cancelRemaining();
+            }
             state=j.getString("state");
             message=j.optString("reason","");
         }catch(Exception e){
@@ -136,7 +185,8 @@ public final class CopyService extends Service {
         main.post(()->{if(current==this)finish(title,text);});
     }
 
-    long elapsed(){return base+SystemClock.elapsedRealtime()-started;}
+    long activeMs(){return Math.max(0,retry.active(SystemClock.elapsedRealtime())-started);}
+    long elapsed(){return base+activeMs();}
     static String time(long seconds){
         return seconds<60?seconds+" s":seconds/60+" min "+seconds%60+" s";
     }
@@ -144,7 +194,7 @@ public final class CopyService extends Service {
         if(initial<0)initial=index;
         total=count;
         double done=index+(stage.startsWith("Conferindo")?.85:stage.startsWith("Confirmando a")?.95:stage.startsWith("Salvando")?.35:0);
-        double speed=(done-initial)*1000/Math.max(1,SystemClock.elapsedRealtime()-started);
+        double speed=(done-initial)*1000/Math.max(1,activeMs());
         int percent=(int)(100*done/count);
         JSObject data=new JSObject();
         data.put("percent",percent);
@@ -153,7 +203,7 @@ public final class CopyService extends Service {
         data.put("label","Foto "+(index+1)+" de "+count+" · "+percent+"%");
         data.put("file",file);
         data.put("stage",stage);
-        boolean stable=speed>0 && SystemClock.elapsedRealtime()-started>=1000;
+        boolean stable=speed>0 && activeMs()>=1000;
         data.put("eta",stable?"Cerca de "+time(Math.max(1,Math.round((count-done)/speed))):"Calculando…");
         data.put("elapsed",time(elapsed()/1000));
         data.put("speed",stable?String.format(new Locale("pt","BR"),"%.1f %s",speed>=1?speed:speed*60,speed>=1?"fotos/s":"fotos/min"):"Calculando…");
@@ -176,12 +226,12 @@ public final class CopyService extends Service {
     private Notification notification() {
         JSObject last=this.last;
         String title = stopping ? "Cancelando processamento…" : last.optString("label","Preparando cópias…");
-        String eta = "Tempo estimado: " + last.optString("eta","Calculando…");
+        String eta = last.optBoolean("waiting") ? last.optString("stage") : "Tempo estimado: " + last.optString("eta","Calculando…");
         int percent = last.optInt("percent",0);
         RemoteViews expanded = new RemoteViews(getPackageName(),R.layout.copy_progress);
         expanded.setTextViewText(R.id.copy_title,title);
         expanded.setProgressBar(R.id.copy_bar,100,percent,total==0);
-        expanded.setTextViewText(R.id.copy_eta,eta);
+        expanded.setTextViewText(R.id.copy_eta,last.optBoolean("waiting")?"Tempo estimado: pausado":eta);
         expanded.setTextViewText(R.id.copy_elapsed,"Tempo decorrido: "+time(elapsed()/1000));
         expanded.setTextViewText(R.id.copy_speed,"Velocidade atual: "+last.optString("speed","Calculando…"));
         expanded.setTextViewText(R.id.copy_stage,"Etapa: "+last.optString("stage","Iniciando…"));
@@ -210,6 +260,7 @@ public final class CopyService extends Service {
     void requestCancel() {
         if (stopping) return;
         stopping = true;
+        synchronized(signal){signal.notifyAll();}
         getSharedPreferences("copy_control",MODE_PRIVATE).edit().putString("cancel",id).apply();
         refresh();
     }
@@ -226,6 +277,7 @@ public final class CopyService extends Service {
 
     private void release() {
         if (current == this) current = null;
+        synchronized(signal){signal.notifyAll();}
         main.removeCallbacksAndMessages(null);
         if (wake != null && wake.isHeld()) wake.release();
         if (cancel != null) cancel.cancel();

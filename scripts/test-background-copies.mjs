@@ -31,6 +31,11 @@ for (const edition of ['free','pro']) {
     assert.ok(service.includes('new CopyJob(') && service.includes('new Thread('));
     assert.ok(!service.includes('owner.cancel') && !service.includes('WebView.'));
     const io=readFileSync(join(dir,'src/main/java/br/com/photokairos/copies/CopyIO.java'),'utf8');
+    const retry=readFileSync(join(dir,'src/main/java/br/com/photokairos/copies/CopyRetry.java'),'utf8');
+    assert.ok(retry.includes('MAX_WAIT') && io.includes('service.retry.call('));
+    assert.ok(service.includes('boolean pro=io.authorize();') && service.includes('worker.execute(pro);'));
+    assert.ok(service.includes('Aguardando conexão com a internet…'));
+    assert.ok(service.includes('retry.active(') && service.includes('signal.notifyAll()'));
     assert.match(io,/MediaStore.setRequireOriginal/);
     assert.match(io,/fingerprint\(readBack\(target.getUri\(\)\)\)/);
     assert.ok(!io.includes('API_BASE'));
@@ -44,6 +49,9 @@ for (const edition of ['free','pro']) {
   } finally { rmSync(dir,{recursive:true,force:true}); }
 }
 
+assert.ok(app.includes('p?.total || p?.waiting'));
+assert.ok(app.includes('isNativeAndroid && state.exporting && !state.items.length'));
+assert.ok(app.includes('announce && response.authorized'));
 const bytes=Buffer.alloc(1000000,107);
 const expected=createHash('sha256').update(bytes).digest('base64');
 for(const mode of ['cancel','complete','disk','metadata']){

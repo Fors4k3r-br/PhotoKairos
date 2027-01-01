@@ -43,6 +43,11 @@ for (const id of ['loadProgress','saveProgress']) {
   assert.equal(nodes['.stage'].textContent,'Verificando');
   assert.equal(nodes.bdi.textContent,'foto.jpg');
   if(id==='saveProgress') {
+    progress.native({index:3,total:8,file:'nova.jpg',stage:'Aguardando conexão com a internet…',percent:30,eta:'Pausado',elapsed:'12 s',speed:'Pausada'});
+    assert.equal(nodes['.stage'].textContent,'Aguardando conexão com a internet…');
+    assert.equal(nodes['.eta'].textContent,'Pausado');
+    assert.equal(nodes['.speed'].textContent,'Pausada');
+    assert.equal(tick,null);
     progress.native({index:3,total:8,file:'nova.jpg',stage:'Conferindo a cópia',percent:30,eta:'Cerca de 8 s',elapsed:'12 s',speed:'13,5 fotos/min'});
     assert.equal(nodes['.elapsed'].textContent,'12 s');
     assert.equal(nodes['.speed'].textContent,'13,5 fotos/min');

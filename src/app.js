@@ -506,7 +506,7 @@ function updateChrome() {
   back.parentElement.classList.toggle('result-actions', state.step === 4 && !!state.results);
   back.textContent = 'Voltar';
 
-  $('#reviewContent').hidden = Boolean(state.results);
+  $('#reviewContent').hidden = Boolean(state.results) || (isNativeAndroid && state.exporting && !state.items.length);
   $('#sessionReview').hidden=!proSessions || state.exporting || !!state.results;
   const t4 = $('#t4');
   if (t4) {
@@ -4792,15 +4792,16 @@ async function nativeBatch({allow,existing,active=false,reopened=false}={}) {
     if(!job){toast('Preparação cancelada. Nenhuma cópia foi criada.','info');return;}
     if(job.account && job.account!==access.account)throw new Error('A conta mudou.');
     currentCopyId=job.id;
+    let announce=false;
     if(!active){
       if(exportCancelRequested && !existing){await copies.discard({id:job.id,account:access.account});job=null;return;}
       saveProgress.set(null,'Iniciando serviço Android…');
       const started=await copies.start({...access,id:job.id,limit:allow||0});
       if(!started.visible)toast('Segundo plano ativo. Notificações desativadas. Acompanhe o lote no aplicativo.','warning');
-      else if(!exportCancelRequested)toast('Lote preparado. Você já pode minimizar ou bloquear a tela.','info');
+      else announce=true;
       if(exportCancelRequested)await copies.cancel({id:job.id});
     }
-    saveProgress.set(null,'Segundo plano ativo · você pode bloquear a tela');
+    saveProgress.set(null,'Validando a conta…');
     while(true){
       const response=await copies.status({account:access.account});
       if(!response.active){
@@ -4809,7 +4810,12 @@ async function nativeBatch({allow,existing,active=false,reopened=false}={}) {
         break;
       }
       const p=response.progress;
-      if(p?.total)saveProgress.native(p);
+      if(announce && response.authorized && !exportCancelRequested){
+        announce=false;
+        toast('Lote preparado. Você já pode minimizar ou bloquear a tela.','info');
+      }
+      if(p?.total || p?.waiting)saveProgress.native(p);
+      else saveProgress.set(null,response.authorized?'Iniciando cópias…':'Validando a conta…');
       await new Promise(resolve=>setTimeout(resolve,650));
     }
   }catch(error){

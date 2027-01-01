@@ -23,8 +23,9 @@ final class CopyIO implements CopyJob.Port {
     @Override public void progress(int index,int total,String stage,String file){service.progress(index,total,stage,file);}
 
     private JSONObject api(String action,String op) throws Exception {
-        for(int attempt=0;;attempt++){
-            if(service.lost())throw new IOException();
+        // Uma cópia já gravada precisa do recibo mesmo se o restante for cancelado.
+        return service.retry.call(action.equals("commit") || action.equals("cancel"), () -> {
+            if(service.lost())throw new InterruptedException();
             HttpURLConnection c=(HttpURLConnection)new URL("API_BASE/api/"+action).openConnection();
             try {
                 c.setConnectTimeout(15000);
@@ -41,7 +42,7 @@ final class CopyIO implements CopyJob.Port {
                     }
                 }
                 int code=c.getResponseCode();
-                if(code>=500 || code==429)throw new IOException();
+                if(code>=500 || code==429 || code==408)throw new CopyRetry.Busy();
                 if(code==401)throw new CopyJob.Pause("Entre novamente para retomar.");
                 if(code==409 && (action.equals("reserve") || action.equals("commit"))){
                     try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getErrorStream()))){
@@ -50,20 +51,18 @@ final class CopyIO implements CopyJob.Port {
                 }
                 if(code!=200)throw new CopyJob.Pause("Operação não confirmada. Confira o saldo e a pasta antes de retomar.");
                 try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
-                    return new JSONObject(r.readLine());
+                    String body=r.readLine();
+                    if(body==null || body.isEmpty())throw new EOFException();
+                    try{return new JSONObject(body);}
+                    catch(JSONException incomplete){throw new IOException(incomplete);}
                 }
-            }catch(CopyJob.Limit|CopyJob.Pause e){throw e;}
-            catch(IOException e){
-                if(attempt>=2)throw new CopyJob.Pause("Sem resposta do servidor. Confira a conexão e retome o lote.");
-                Thread.sleep(1500L*(attempt+1));
             }finally{c.disconnect();}
-        }
+        });
     }
-    void authorize() throws Exception {
+    boolean authorize() throws Exception {
         JSONObject s=api("status",null);
-        if(!s.getString("accountId").equals(job.getString("account")))throw new CopyJob.Pause("Entre com a conta que iniciou o lote.");
-        if(service.getPackageName().endsWith(".pro") && !s.getBoolean("unlimited"))
-            throw new CopyJob.Pause("Este lote exige uma conta Pro.");
+        return CopyJob.authorizedPro(service.getPackageName().endsWith(".pro"),
+            job.getString("account"),s);
     }
     @Override public boolean reserve(String op) throws Exception {
         JSONObject r=api("reserve",op);
