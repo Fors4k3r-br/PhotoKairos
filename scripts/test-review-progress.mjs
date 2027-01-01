@@ -26,8 +26,6 @@ for (const id of ['loadProgress','saveProgress']) {
     setInterval(fn){tick=fn;return 1;},clearInterval(){tick=null;}
   });
   const progress = make({...fake(),id});
-  let report;
-  if (id==='saveProgress') progress.report=event=>report=event;
   progress.set(null,'Preparando');
   now=2000;
   tick();
@@ -45,9 +43,13 @@ for (const id of ['loadProgress','saveProgress']) {
   assert.equal(nodes['.stage'].textContent,'Verificando');
   assert.equal(nodes.bdi.textContent,'foto.jpg');
   if(id==='saveProgress') {
-    assert.deepEqual({...report},{label:'Foto 2 de 8 · 25%',percent:25,stage:'Verificando',file:'foto.jpg',
-      eta:'Cerca de 9 s',elapsed:'5 s',speed:'40 fotos/min'});
-    assert.equal(progress.elapsed(),report.elapsed);
+    progress.native({index:3,total:8,file:'nova.jpg',stage:'Conferindo a cópia',percent:30,eta:'Cerca de 8 s',elapsed:'12 s',speed:'13,5 fotos/min'});
+    assert.equal(nodes['.elapsed'].textContent,'12 s');
+    assert.equal(nodes['.speed'].textContent,'13,5 fotos/min');
+    assert.equal(nodes['.eta'].textContent,'Cerca de 8 s');
+    assert.equal(nodes['.pct'].textContent,'30%');
+    assert.equal(nodes.bdi.textContent,'nova.jpg');
+    assert.equal(tick,null);
   }
   progress.set(1,'Concluído');
   assert.equal(nodes['.eta'].textContent,'0 s');

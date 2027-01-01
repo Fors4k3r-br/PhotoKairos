@@ -1,7 +1,15 @@
-export const APP_VERSION = '0.7.18';
-export const APP_BUILD = 118;
+export const APP_VERSION = '0.7.19';
+export const APP_BUILD = 119;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.19', build: 119, date: '2026-12-31',
+    changes: [
+      'Nos APKs Free e Pro, após a preparação, o Android grava e confere as cópias mesmo com a interface fechada.',
+      'A fila local guarda o andamento e o resultado do lote para retomar itens interrompidos com a mesma operação de crédito.',
+      'A notificação usa uma barra única. O resultado diferencia interrupções de cancelamentos e preserva o relatório da sessão.'
+    ]
+  },
   {
     version: '0.7.18', build: 118, date: '2026-12-31',
     changes: [

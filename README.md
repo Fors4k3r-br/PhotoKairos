@@ -96,18 +96,34 @@ A exceção vale apenas para Android PWA + fotos JPEG importadas de ZIP. A ocorr
 
 Correção da validação de leitura GPS no Android PWA para JPEGs importados de ZIP: a exceção aceita somente os dois bytes de referência GPS que retornam como `0x00`, após confirmar que todos os demais bytes e o tamanho permanecem idênticos. A mesma classificação é aplicada à leitura pelo handle original e pelo handle reaberto. APK/SAF e Desktop PWA permanecem fora da exceção.
 
-## Cópias em segundo plano nos APKs
+## Cópias em segundo plano nos APKs Free e Pro
 
-Os workflows Free e Pro registram o plugin de cópias e executam `node scripts/install-copy-service.mjs` depois de gerar a Activity. O Android usa um serviço em primeiro plano durante a cópia para uma pasta SAF. No Android 15 ou superior o tipo é `mediaProcessing`. Nas versões anteriores com suporte a tipos de serviço, o processamento de arquivos locais usa `dataSync`.
+Ao salvar, aguarde **Lote preparado** antes de minimizar, bloquear a tela ou retirar o aplicativo dos recentes. Durante a preparação, o motor EXIF existente ajusta e valida as datas e envia as fotos em blocos para o armazenamento privado do APK. Reserve espaço temporário para o lote inteiro, inclusive as pendências, além da pasta de destino. Se a preparação for interrompida antes da confirmação, o lote ainda não estará disponível para retomada.
 
-O serviço libera uma foto por vez, mantém o processador ativo durante o trabalho e publica uma notificação silenciosa. O motor EXIF e a verificação da gravação continuam na sessão do Capacitor. A tela e a notificação compartilham a medição de progresso. O sistema pode abreviar o nome do arquivo ou ocultar linhas conforme a tela e o tamanho da fonte. O nome do arquivo pode aparecer na notificação expandida.
+Depois da preparação, o serviço Android controla a fila, a autorização da conta, as reservas, a gravação SAF e a conferência dos arquivos. A notificação é silenciosa e pode exibir o nome do arquivo. O relógio da notificação mede a execução do serviço. A tela passa a exibir as medições nativas quando a fila é entregue ao Android. No Android 13 ou superior, permita notificações para acompanhar o progresso fora do aplicativo.
 
-É possível minimizar o aplicativo ou bloquear a tela depois de iniciar as cópias. Mantenha a tarefa nos recentes. Encerrar a tarefa, forçar a parada, perder o processo ou reiniciar o aparelho pode interromper o lote. Não há retomada persistente nesta etapa. Substituição de originais, importação e exportação do ZIP de sessão e processamento no navegador seguem os fluxos anteriores.
+### Recuperação
 
-### Roteiro de validação no aparelho
+- Retirar o aplicativo dos recentes mantém o serviço independente da Activity. Se o sistema encerrar o processo, o aparelho reiniciar ou o usuário forçar a parada, reabra o APK com a mesma conta e conexão. A restauração automática ocorre na abertura após a validação da conta. O aplicativo não inicia sozinho no boot.
+- Um lote interrompido pelo sistema conserva seu andamento. Se a conexão, o acesso à pasta ou a validação do servidor falharem, confira o motivo e use **Retomar lote**. O botão **Cancelar** encerra a fila em um ponto seguro. A foto já em gravação pode ser concluída.
+- O serviço guarda o identificador da operação antes de reservar o crédito. Uma resposta perdida é consultada novamente com esse identificador. Uma rejeição explícita por expiração exige renovar a reserva. Uma cópia já verificada não é regravada para confirmar o débito.
+- Na recuperação, o serviço confere o conteúdo e a identificação do arquivo. Uma cópia parcial só é regravada se corresponder a um prefixo do arquivo preparado. Se o Android encerrar a tarefa entre a criação e o registro do identificador, um nome já ocupado bloqueia a retomada automática para evitar duplicação. Confira a pasta antes de descartar o lote.
+- O APK mantém uma fila local por instalação, associada à conta. O diretório privado fica fora do backup Android. Os arquivos temporários são removidos ao concluir cada operação ou descartar o lote. O histórico do lote atual, relatório CSV e diagnóstico permanecem disponíveis na reabertura até **Nova sessão**. O token da conta não é gravado no diário. O modo de substituir originais continua na interface.
 
-1. Na primeira cópia, permita notificações no Android 13 ou superior. Em um segundo teste, desative as notificações. Confira se o aviso aparece e o lote ainda pode ser acompanhado no aplicativo.
-2. Use uma pasta vazia. Teste Free Demo com 25 fotos e 20 créditos. Após o início, alterne para outro aplicativo, expanda a notificação e depois bloqueie a tela. Ao retornar, confira 20 cópias, 5 pendências e o saldo. Obtenha mais créditos no aplicativo e conclua as pendentes. Confira o total sem duplicações e o consumo no D1 de demonstração.
-3. No Pro, repita com um lote grande e uma sessão restaurada. Confira os nomes, datas e GPS e os cinco campos da notificação. Toque em Abrir aplicativo para verificar a mesma sessão.
-4. Cancele pela notificação durante outro lote. Confira os arquivos concluídos, a ausência de cópias incompletas e a liberação do saldo reservado para uma cópia cancelada. Comece outro lote e confira se o contador reinicia.
-5. Verifique a notificação final de sucesso e de processamento parcial. Ao substituir originais, confirme que o serviço de cópias permanece inativo.
+### Verificação no aparelho
+
+1. Free Demo, 30 fotos, pasta vazia e saldo suficiente. Após a preparação, minimize, depois bloqueie por cinco minutos. Confira o número de arquivos, o resultado e a diferença de saldo antes e depois.
+2. Repita retirando o aplicativo dos recentes. Abra a notificação durante o lote e depois da conclusão. Verifique a barra única nas duas apresentações, os tempos, a velocidade, a etapa e o arquivo.
+3. Em outro lote, após a preparação, desligue a internet e aguarde a interrupção. Reconecte e reabra o APK. Confira o CSV, o diagnóstico, os nomes e a inexistência de débitos e cópias duplicados no ambiente de teste.
+4. Teste saldo parcial e anúncio, cancelamento pela notificação, recusa de notificações, reinício do aparelho e uma pasta cuja permissão tenha expirado. No Pro, inclua uma sessão restaurada de ZIP. Confira também as datas e o GPS.
+
+### Teste da fila Java
+
+O teste usa JDK 21 e org.json 20250517 no classpath. Execute em uma pasta temporária de classes. O teste simula o servidor e a gravação. Não requer conta Google ou D1.
+
+```sh
+javac -cp json-20250517.jar -d classes android-copies/CopyJob.java scripts/CopyJobTest.java
+java -ea -cp json-20250517.jar:classes br.com.photokairos.copies.CopyJobTest
+```
+
+No Windows use ponto e vírgula entre as entradas do classpath e coloque o valor entre aspas.

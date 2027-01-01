@@ -127,3 +127,18 @@ for (const platform of [Platform.DESKTOP_PWA, Platform.ANDROID_PWA]) {
   assert.equal(result.savedAs, 'Foto_005.jpg');
 }
 console.log('OK: nomes das cópias SAF em duas etapas, CSV e sequência nos downloads.');
+
+// O arquivo validado pelo motor EXIF chega à fila nativa sem alteração.
+const {stageCopies}=await import('../src/js/platform/backgroundCopies.js');
+const chunks=[];
+const prepared=await stageCopies({
+  pairs:[{row:{id:'photo',name:source.name},output:{name:planned}}],
+  allow:1,account:'fixture',destination:'Teste',tree:'content://test',previous:[],
+  cancelled:()=>false,report(){},prepare:()=>writePhotoDate(source,date,()=>{},{outputName:planned}),
+  plugin:{async prepare(){return {id:'job'};},async append({chunk}){chunks.push(Buffer.from(chunk,'base64'));},
+    async seal(){},async discard(){}}
+});
+assert.equal(prepared.rows[0].confirmed,named.date);
+assert.equal(prepared.rows[0].output,planned);
+assert.deepEqual(Buffer.concat(chunks),Buffer.from(await named.file.arrayBuffer()));
+console.log('OK cópia preparada para o Android com a data EXIF e nome planejado');

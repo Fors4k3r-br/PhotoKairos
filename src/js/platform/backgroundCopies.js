@@ -1,61 +1,58 @@
 import { registerPlugin } from '@capacitor/core';
-import { classifyResults } from '../exportResults.js';
 
-const native = registerPlugin('PhotoKairosCopies');
-
-export function summary(rows, cancelled, incomplete, elapsed) {
-  const groups = classifyResults(rows);
-  const saved = groups.saved.length;
-  const pending = groups.pending.length;
-  const errors = groups.error.length;
-  const interrupted = incomplete || groups.interrupted.length > 0;
-  const title = cancelled ? 'Processamento cancelado' : interrupted ? 'Processamento interrompido' :
-    errors ? 'Processamento com erros' : pending ? 'Processamento parcial' : 'Processamento concluído';
-  const text = [saved === 1 ? '1 foto salva' : saved + ' fotos salvas'];
-  if (pending) text.push(pending === 1 ? '1 pendente por falta de créditos' : pending + ' pendentes por falta de créditos');
-  if (errors) text.push(errors === 1 ? '1 erro' : errors + ' erros');
-  if (interrupted) text.push('Abra o aplicativo para conferir o resultado');
-  text.push('Tempo total: ' + elapsed);
-  return {title, text:text.join(' · ')};
+export const copies = registerPlugin('PhotoKairosCopies');
+export function rowsForJob(job) {
+  const results=[...(job.previous||[])];
+  for(const row of job.rows){
+    const {id,name,oldDate,newDate,gpsStatus,savedAs,confirmed}=row;
+    const ok=!!row.ok;
+    const status=ok?'saved':row.outcome || (row.error?'error':job.state==='cancelled'?'cancelled':job.state==='pending'?'pending':'interrupted');
+    const result={id,name,oldDate,newDate,gpsStatus,ok,savedAs:savedAs||'',confirmed:ok?confirmed:'',
+      mode:'copy',outcome:status,error:ok?'':row.error||job.reason||'Lote interrompido. Retome as fotos restantes.'};
+    const index=results.findIndex(r=>r.id===id);
+    if(index<0)results.push(result);else results[index]=result;
+  }
+  return results;
 }
 
-// A atividade conserva as fotos e o motor EXIF. O serviço autoriza um item por vez.
-// Não transmitir URIs, credenciais, bytes ou metadados para a notificação.
-export async function beginCopies({cancel, warn, plugin=native}) {
-  const id = crypto.randomUUID();
-  let listener, active = true;
+function encode(bytes) {
+  let value='';
+  for(let i=0;i<bytes.length;i+=8192)value+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(value);
+}
+
+// A data já foi validada pelo mesmo motor usado na gravação normal. O serviço
+// só aceita os bytes que correspondem à impressão calculada nesta etapa.
+export async function stageCopies({pairs,account,tree,destination,allow,previous,prepare,report,cancelled,plugin=copies}) {
+  const {id}=await plugin.prepare();
+  const rows=[];
+  let sealed=false;
   try {
-    listener = await plugin.addListener('cancel', event => {
-      if (active && event.id === id) cancel();
-    });
-    const {visible} = await plugin.start({id});
-    if (!visible) warn('Notificações desativadas. Acompanhe o progresso no aplicativo.');
-  } catch {
-    active = false;
-    await listener?.remove().catch(()=>{});
-    warn('Segundo plano indisponível. Mantenha o PhotoKairos aberto até concluir.');
-    return null;
-  }
-  let last = -Infinity;
-  return {
-    async advance(index,total) {
-      try {
-        const {allowed} = await plugin.advance({id,index,total});
-        return allowed;
-      } catch { return false; }
-    },
-    paint(snapshot) {
-      const now = performance.now();
-      if (!active || (now-last < 300 && snapshot.percent !== 100)) return;
-      last = now;
-      void plugin.progress({id,...snapshot}).catch(()=>{});
-    },
-    async finish(result) {
-      if (!active) return;
-      active = false;
-      try { await plugin.finish({id,...result}); }
-      catch { warn('Confira o resultado no aplicativo. A notificação pode estar desatualizada.'); }
-      finally { await listener.remove().catch(()=>{}); }
+    for(const [index,pair] of pairs.entries()){
+      if(cancelled())return null;
+      report(index,pair);
+      const row={...pair.row,output:pair.output.name,folder:pair.output.folder||''};
+      rows.push(row);
+      let result;
+      try { result=await prepare(pair); }
+      catch(error){row.error=error.message||'Falha ao preparar a data.'; continue;}
+      const file=result.file;
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      Object.assign(row,{size:bytes.length,mime:file.type||'image/jpeg',output:result.outputName||row.output,
+        confirmed:result.date,hash:encode(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)))});
+      const chunkSize=384*1024;
+      for(let offset=0;offset<bytes.length;offset+=chunkSize){
+        if(cancelled())return null;
+        const block=bytes.subarray(offset,offset+chunkSize);
+        await plugin.append({id,index,offset,chunk:encode(block),last:offset+block.length===bytes.length});
+      }
     }
-  };
+    if(cancelled())return null;
+    const job={account,tree,destination,previous,rows,allow};
+    await plugin.seal({id,job});
+    sealed=true;
+    return {...job,id,state:'ready'};
+  } finally {
+    if(!sealed)await plugin.discard({id,account}).catch(()=>{});
+  }
 }

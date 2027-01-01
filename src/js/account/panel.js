@@ -46,7 +46,7 @@ function showBalance(node, result) {
   }
 }
 
-export function mountAccount({ android, free, confirmDialog, toast }) {
+export function mountAccount({ android, free, confirmDialog, toast, copiesReady, onAccountRemoved }) {
   const el = id => document.getElementById(id);
   const login = el('accountLogin'), logout = el('accountLogout'), refresh = el('accountRefresh');
   const button = el('googleButton'), profile = el('accountProfile'), balance = el('accountBalance');
@@ -60,6 +60,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   const enabled = android && free;
   function observeStatus(result) {
     accountId=result.accountId;
+    copiesReady?.();
     eligible = !result.unlimited && (demo || (!!result.rewardUnit && result.rewardUnit === getRewardedAdUnitId()));
   }
   const add = el('addCredits'), privacy = el('adPrivacy');
@@ -302,6 +303,7 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
         status:note=>{ if(valid()) render(note); }});
       if(!deleted) return cancelled();
       if(session!==current || run!==generation) return;
+      try { await onAccountRemoved?.(accountId); } catch {}
       try { clearAccountUsage(accountId); } catch {}
       deleting=false;
       await leave(false);
@@ -337,6 +339,11 @@ export function mountAccount({ android, free, confirmDialog, toast }) {
   const ready = restore();
   return {
     sync, earn,
+    async copyAccess(){
+      await ready;
+      if(!android || !session || !accountId || session.expires<=Date.now())return null;
+      return {account:accountId,token:session.token};
+    },
     get showsVideo() { return enabled && !!session && eligible; },
     get canEarn() { return enabled && !!session && eligible; },
     get playing() { return playing; },

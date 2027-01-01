@@ -2,98 +2,131 @@ package br.com.photokairos.copies;
 
 import android.Manifest;
 import android.content.Intent;
-import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
+import android.os.*;
+import android.util.Base64;
 import com.getcapacitor.*;
 import com.getcapacitor.annotation.*;
+import org.json.*;
+import java.io.*;
+import java.util.UUID;
 
 @CapacitorPlugin(name="PhotoKairosCopies", permissions={
     @Permission(alias="notifications", strings={Manifest.permission.POST_NOTIFICATIONS})
 })
 public class CopyPlugin extends Plugin {
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private String owned;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private String preparing;
+    private CopyStore store(){return new CopyStore(getContext());}
+
+    @PluginMethod public void prepare(PluginCall call) {
+        try {
+            CopyStore db=store();
+            JSONObject old=db.load();
+            if(CopyService.busy() || (old!=null && !old.optString("state").matches("done|cancelled")))
+                throw new IOException();
+            db.clear();
+            preparing=UUID.randomUUID().toString();
+            JSObject result=new JSObject();
+            result.put("id",preparing);
+            call.resolve(result);
+        } catch(Exception e){call.reject("Há um lote em andamento. Retome-o antes de iniciar outro.");}
+    }
+    @PluginMethod public void append(PluginCall call) {
+        try {
+            if(preparing==null || !preparing.equals(call.getString("id")))throw new IOException();
+            File f=store().file(call.getInt("index",-1));
+            long offset=call.getData().getLong("offset");
+            if(offset!=f.length())throw new IOException();
+            try(FileOutputStream out=new FileOutputStream(f,true)){
+                out.write(Base64.decode(call.getString("chunk"),Base64.DEFAULT));
+                if(call.getBoolean("last",false))out.getFD().sync();
+            }
+            call.resolve();
+        }catch(Exception e){call.reject("Confira o espaço livre para preparar as cópias.");}
+    }
+    @PluginMethod public void seal(PluginCall call) {
+        try {
+            CopyStore db=store();
+            if(preparing==null || !preparing.equals(call.getString("id")) || CopyService.busy())throw new IOException();
+            JSONObject j=call.getData().getJSONObject("job");
+            JSONArray rows=j.getJSONArray("rows");
+            if(rows.length()==0 || !j.getString("tree").startsWith("content://"))throw new IOException();
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                if(row.has("op")||row.has("uri")||row.has("held")||row.has("verified"))throw new IOException();
+                if(!row.has("error") && (row.getLong("size")<=0 || db.file(i).length()!=row.getLong("size")))throw new IOException();
+            }
+            db.save(j.put("id",preparing).put("state","ready").put("elapsed",0));
+            preparing=null;
+            call.resolve();
+        }catch(Exception e){call.reject("Não foi possível confirmar a preparação do lote.");}
+    }
+    @PluginMethod public void discard(PluginCall call){
+        try {
+            if(CopyService.busy())throw new IOException();
+            JSONObject j=store().load();
+            if(j!=null && (!j.getString("id").equals(call.getString("id")) ||
+                    !j.getString("account").equals(call.getString("account"))))throw new IOException();
+            if(j==null && preparing!=null && !preparing.equals(call.getString("id")))throw new IOException();
+            preparing=null;
+            store().clear();
+            call.resolve();
+        }catch(Exception e){call.reject("Não foi possível encerrar este lote.");}
+    }
+    @PluginMethod public void status(PluginCall call){
+        try {
+            JSObject reply=new JSObject();
+            CopyService s=CopyService.current;
+            if(s!=null && s.account.equals(call.getString("account"))){
+                reply.put("active",true);
+                reply.put("id",s.id);
+                JSObject data=new JSObject(s.last.toString());
+                data.put("elapsed",CopyService.time(s.elapsed()/1000));
+                reply.put("progress",data);
+            }else {
+                JSONObject j=store().load();
+                if(j!=null && j.getString("account").equals(call.getString("account"))) {
+                    j.remove("tree");
+                    JSONArray rows=j.getJSONArray("rows");
+                    for(int i=0;i<rows.length();i++)
+                        for(String key:new String[]{"uri","hash","op","held","candidate"})rows.getJSONObject(i).remove(key);
+                    reply.put("job",j);
+                } else if(j!=null)reply.put("other",true);
+            }
+            call.resolve(reply);
+        }catch(Exception e){call.reject("Não foi possível consultar o lote salvo.");}
+    }
+    @PluginMethod public void cancel(PluginCall call){
+        main.post(()->{
+            CopyService s=CopyService.current;
+            if(s!=null && s.id.equals(call.getString("id")))s.requestCancel();
+            call.resolve();
+        });
+    }
 
     @PluginMethod public void start(PluginCall call) {
-        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") == PermissionState.PROMPT) {
-            requestPermissionForAlias("notifications", call, "permissionResult");
-        } else permissionResult(call);
+        if(Build.VERSION.SDK_INT>=33 && getPermissionState("notifications")==PermissionState.PROMPT)
+            requestPermissionForAlias("notifications",call,"permissionResult");
+        else permissionResult(call);
     }
-
     @PermissionCallback private void permissionResult(PluginCall call) {
-        main.post(() -> {
-            String id = call.getString("id");
-            if (id == null || owned != null || CopyService.current != null || CopyService.pending != null) {
-                call.reject("Serviço ocupado.");
-                return;
-            }
-            owned = id;
-            CopyService.pending = this;
-            Runnable timeout = () -> {
-                if (CopyService.pending == this && id.equals(owned)) ready(false,false);
-            };
-            waiting = call;
-            main.postDelayed(timeout, 10000);
+        main.post(()->{
+            if(CopyService.busy()){call.reject("Serviço ocupado.");return;}
+            CopyService.pending=call;
+            main.postDelayed(()->{
+                if(CopyService.pending==call){
+                    CopyService.pending=null;
+                    call.reject("Serviço indisponível. Retome o lote.");
+                }
+            },10000);
             try {
-                Intent intent = new Intent(getContext(), CopyService.class).putExtra("id", id);
-                if (Build.VERSION.SDK_INT >= 26) getContext().startForegroundService(intent);
+                Intent intent=new Intent(getContext(),CopyService.class).putExtra("id",call.getString("id"));
+                if(Build.VERSION.SDK_INT>=26)getContext().startForegroundService(intent);
                 else getContext().startService(intent);
-            } catch (RuntimeException e) { ready(false,false); }
-        });
-    }
-
-    private PluginCall waiting;
-    boolean owns(String id) { return id != null && id.equals(owned); }
-    void ready(boolean started, boolean visible) {
-        CopyService.pending = null;
-        if (!started) owned = null;
-        JSObject result = new JSObject();
-        result.put("visible",visible);
-        if (started) waiting.resolve(result);
-        else waiting.reject("Não foi possível iniciar o serviço.");
-        waiting = null;
-    }
-
-    void cancel(String id) {
-        JSObject event = new JSObject();
-        event.put("id", id);
-        notifyListeners("cancel", event);
-    }
-
-    @PluginMethod public void advance(PluginCall call) {
-        main.post(() -> {
-            CopyService s = CopyService.current;
-            JSObject result = new JSObject();
-            result.put("allowed", s != null && owns(call.getString("id")) &&
-                s.advance(call.getInt("index", -1), call.getInt("total", 0)));
-            call.resolve(result);
-        });
-    }
-
-    @PluginMethod public void progress(PluginCall call) {
-        main.post(() -> {
-            CopyService s = CopyService.current;
-            if (s != null && owns(call.getString("id"))) s.update(call.getData());
-            call.resolve();
-        });
-    }
-
-    @PluginMethod public void finish(PluginCall call) {
-        main.post(() -> {
-            if (owns(call.getString("id"))) {
-                if (CopyService.current != null)
-                    CopyService.current.finish(call.getString("title"),call.getString("text"));
-                owned = null;
+            } catch(RuntimeException e){
+                CopyService.pending=null;
+                call.reject("Abra o aplicativo para retomar o lote.");
             }
-            call.resolve();
         });
-    }
-
-    @Override protected void handleOnDestroy() {
-        if (CopyService.pending == this) ready(false,false);
-        if (owned != null && CopyService.current != null)
-            CopyService.current.finish("Processamento interrompido","Confira os arquivos na pasta de destino.");
-        owned = null;
     }
 }

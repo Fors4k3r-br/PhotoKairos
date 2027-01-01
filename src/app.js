@@ -1,4 +1,4 @@
-import { beginCopies, summary as copySummary } from './js/platform/backgroundCopies.js';
+import { copies, stageCopies, rowsForJob } from './js/platform/backgroundCopies.js';
 import { createMetrics } from './js/progressMetrics.js';
 import { explain as accountError } from './js/account/api.js';
 import { messageBody, emphasize, installMessageLayout, layoutActions } from './js/messages.js';
@@ -328,8 +328,7 @@ function makeProgress(root) {
     if (eta.textContent !== labels.eta) eta.textContent = labels.eta;
     if (elapsed.textContent !== labels.elapsed) elapsed.textContent = labels.elapsed;
     if (speed.textContent !== labels.speed) speed.textContent = labels.speed;
-    api.report?.({...labels, label:label.textContent+' · '+pct.textContent,
-      percent:parseInt(pct.textContent,10)||0, stage:stage.textContent, file:filename.textContent});
+
   }
   const label = $('.label', root), pct = $('.pct', root);
   const track = $('.progress-track', root), bar = $('.bar', root);
@@ -338,6 +337,13 @@ function makeProgress(root) {
   const api = {
     base: '', suffix: '', active: false,
     elapsed: () => metrics.read(performance.now()).elapsed,
+    native(p) {
+      api.set(p.percent/100,p.stage,p.index,p.total,p.file);
+      clearInterval(tick);
+      eta.textContent=p.eta;
+      elapsed.textContent=p.elapsed;
+      speed.textContent=p.speed;
+    },
     visible: () => !root.hidden,
     set(fraction, text, index = 0, total = 0, name = '') {
       clearTimeout(hideTimer);
@@ -424,6 +430,7 @@ async function requestCancelExport() {
   });
   if (!ok || !state.exporting || exportCancelRequested) return;
   exportCancelRequested = true;
+  if(currentCopyId)await copies.cancel({id:currentCopyId}).catch(()=>toast('Confira o lote na notificação.','warning'));
   if (cancelSaveBtn) cancelSaveBtn.disabled = true;
   toast('Cancelando processamento…', 'info');
 }
@@ -465,7 +472,7 @@ function goTo(step, { scroll = true } = {}) {
   });
   if (step === 2) refreshTimeline();
   if (step === 3) refreshSaveStep();
-  if (step === 4 && !state.results) renderReview();
+  if (step === 4 && !state.results && !state.exporting) renderReview();
   updateChrome();
   pwaBackNavigation?.sync();
   if (scroll) window.scrollTo({ top: 0, behavior: 'auto' });
@@ -524,7 +531,7 @@ function updateChrome() {
       if (state.results) {
         const allSucceeded = state.results.list.length > 0 && state.results.list.every(result => result.ok);
         back.textContent = 'Alterar configurações';
-        back.disabled = allSucceeded;
+        back.disabled = allSucceeded || !!state.results.reopened || !!state.results.nativeId && !['done','pending','cancelled'].includes(state.results.jobState);
         back.title = allSucceeded ? 'O salvamento foi concluído com sucesso. Inicie uma nova sessão para alterar as configurações.' : 'Permite ajustar as fotos que ainda não foram salvas.';
         next.textContent = 'Nova sessão';
       } else if (state.exporting) {
@@ -594,12 +601,17 @@ $$('.stepper button[data-step]').forEach(button => {
 
 const backBtn = $('#backBtn');
 if (backBtn) {
-  backBtn.onclick = () => {
+  backBtn.onclick = async () => {
     if (processingPhotos() || account.playing) return;
     lastExitBackAt = 0;
     if (state.step === 4 && state.results) {
       const allSucceeded = state.results.list.length > 0 && state.results.list.every(result => result.ok);
-      if (allSucceeded) return;
+      if (allSucceeded || state.results.reopened) return;
+      if (state.results.nativeId && state.results.jobState==='pending'){
+        backBtn.disabled=true;
+        try{await copies.discard({id:state.results.nativeId,account:state.results.nativeAccount});}
+        catch{backBtn.disabled=false;toast('Não foi possível liberar a fila.','warning');return;}
+      }
       state.retryBaseResults = [...state.results.list];
       const failedIds = state.results.list.filter(result => !result.ok).map(result => result.id).filter(Boolean);
       state.retryIds = new Set(failedIds.length ? failedIds : state.items.map(item => item.id));
@@ -1023,6 +1035,7 @@ function buildPhotoKairosDiagnosticPayload(records, attachments = [], attachment
   return {
     app: 'PhotoKairos',
     diagnosticSchemaVersion: 1,
+    ...(state.results?.history ? {backgroundCopies:state.results.history}:{}),
     exportResults: resultDiagnostic(state.results?.list || state.retryBaseResults || []),
     diagnosticSummary: summarizeDiagnostics(records),
     version: document.getElementById('appVersion')?.textContent || null,
@@ -4486,7 +4499,7 @@ function upsertExportResult(results, result) {
   else results.push(result);
 }
 
-async function exportCopies(results, maxCount = null, quota = null, service = null) {
+async function exportCopies(results, maxCount = null, quota = null) {
   const allPairs = getNamedExportPairs().filter(pair => !state.retryIds || state.retryIds.has(pair.item.id));
   const pairs = Number.isInteger(maxCount) && maxCount >= 0 ? allPairs.slice(0, maxCount) : allPairs;
   const total = pairs.length;
@@ -4498,11 +4511,6 @@ async function exportCopies(results, maxCount = null, quota = null, service = nu
     : { write: [0, 'gravando a data'], verify: [0.5, 'verificando'], save: [0.9, 'enviando para download'] };
 
   for (let i = 0; i < total; i++) {
-    if (exportCancelRequested) break;
-    if (service && !await service.advance(i,total)) {
-      if (!exportCancelRequested) stopReason = 'Serviço de processamento interrompido.';
-      break;
-    }
     if (exportCancelRequested) break;
     let reservation = null;
     if (quota) {
@@ -4737,6 +4745,145 @@ async function exportReplace(results, maxCount = null, quota = null) {
   }
 }
 
+let currentCopyId=null;
+let recovering=false;
+
+async function prepareNativeCopies(allow) {
+  const access=await account.copyAccess();
+  if(!access)throw new Error('Conecte-se à conta antes de salvar.');
+  const pairs=getNamedExportPairs().filter(p=>!state.retryIds || state.retryIds.has(p.item.id));
+  for(const p of pairs)p.row={id:p.item.id,name:p.item.file.name,oldDate:formatExifDate(p.item.metadataDate,true)||'',
+    newDate:formatDate(p.date,true),gpsStatus:p.item.gpsStatus||'not_checked'};
+  const preserveLastModified=getPreserveLastModified();
+  await setKeepScreenOn(true);
+  try {
+    return await stageCopies({pairs,account:access.account,allow,tree:destinationHandle.uri,
+      destination:destinationHandle.name,previous:state.retryBaseResults||[],
+      cancelled:()=>exportCancelRequested,
+      report:(i,p)=>saveProgress.set(i/pairs.length,'Preparando lote · mantenha o aplicativo aberto',i+1,pairs.length,p.output.name),
+      prepare:async({item,date,output})=>{
+        const file=await resolveReadableSourceFile(item);
+        return writePhotoDate(file,date,()=>{},{preserveLastModified,outputName:copyOutputNameForWrite(output)});
+      }
+    });
+  }finally{await setKeepScreenOn(false);}
+}
+
+async function nativeBatch({allow,existing,active=false,reopened=false}={}) {
+  if(state.exporting)return;
+  const access=await account.copyAccess();
+  if(!access){toast('Entre com a conta que iniciou o lote.','warning');return;}
+  const before=state.results;
+  let job=existing;
+  state.exporting=true;
+  state.results=null;
+  exportCancelRequested=false;
+  ++reviewSequence;
+  if(state.step!==4)goTo(4);
+  $('#reviewQuota').hidden=true;
+  $('#saveForm').hidden=true;
+  $('#resultCard').hidden=true;
+  cancelSaveBtn.hidden=false;
+  cancelSaveBtn.disabled=false;
+  updateChrome();
+  window.scrollTo({top:0,behavior:'auto'});
+  try {
+    if(!job)job=await prepareNativeCopies(allow);
+    if(!job){toast('Preparação cancelada. Nenhuma cópia foi criada.','info');return;}
+    if(job.account && job.account!==access.account)throw new Error('A conta mudou.');
+    currentCopyId=job.id;
+    if(!active){
+      if(exportCancelRequested && !existing){await copies.discard({id:job.id,account:access.account});job=null;return;}
+      saveProgress.set(null,'Iniciando serviço Android…');
+      const started=await copies.start({...access,id:job.id,limit:allow||0});
+      if(!started.visible)toast('Segundo plano ativo. Notificações desativadas. Acompanhe o lote no aplicativo.','warning');
+      else if(!exportCancelRequested)toast('Lote preparado. Você já pode minimizar ou bloquear a tela.','info');
+      if(exportCancelRequested)await copies.cancel({id:job.id});
+    }
+    saveProgress.set(null,'Segundo plano ativo · você pode bloquear a tela');
+    while(true){
+      const response=await copies.status({account:access.account});
+      if(!response.active){
+        if(response.job?.id!==job.id)throw new Error('Lote indisponível. Consulte a conta.');
+        job=response.job;
+        break;
+      }
+      const p=response.progress;
+      if(p?.total)saveProgress.native(p);
+      await new Promise(resolve=>setTimeout(resolve,650));
+    }
+  }catch(error){
+    toast(error.message||'Não foi possível iniciar o lote.','error');
+    if(job) {
+      try {job=(await copies.status({account:access.account})).job||job;}catch{}
+    }
+  }finally{
+    currentCopyId=null;
+    cancelSaveBtn.hidden=true;
+    state.exporting=false;
+    exportCancelRequested=false;
+    saveProgress.hide();
+    if(job?.rows){
+      showNativeResult(job,reopened);
+      void account.sync();
+    }else if(before){
+      state.results=before;
+      renderResult();
+    }else if(state.items.length){showSaveForm();renderReview();}
+    else showHome();
+    updateChrome();
+  }
+}
+
+function showNativeResult(job,reopened){
+  state.results={list:rowsForJob(job),mode:'copy',destination:job.destination,nativeId:job.id,
+    nativeAccount:job.account,reopened,jobState:job.state,
+    history:{state:job.state,elapsedMs:job.elapsed||0,events:job.events||[]}};
+  state.retryIds=null;
+  state.retryBaseResults=null;
+  if(state.step!==4)goTo(4);
+  $('#saveForm').hidden=true;
+  renderResult();
+  updateChrome();
+}
+
+async function resumeNative() {
+  if(state.exporting||preparingExport)return;
+  preparingExport=true;
+  try {
+    const access=await account.copyAccess();
+    if(!access)throw new Error('Entre novamente para continuar.');
+    const {job}=await copies.status({account:access.account});
+    if(!job||job.id!==state.results?.nativeId)throw new Error('Confira a conta do lote.');
+    let allow=0;
+    if(job.state==='pending'){
+      const status=await account.preview();
+      const remaining=status?.unlimited ? Infinity : status?.remainingPhotos;
+      if(!remaining)throw new Error('Adicione créditos antes de retomar.');
+      allow=Math.min(remaining,job.rows.length);
+    }
+    await nativeBatch({existing:job,allow,reopened:state.results.reopened});
+  }catch(error){toast(error.message,'warning');}
+  finally{preparingExport=false;}
+}
+
+async function recoverNative() {
+  if(!isNativeAndroid || recovering || !homeView || state.items.length || state.results || processingPhotos())return;
+  recovering=true;
+  try {
+    const access=await account.copyAccess();
+    if(!access)return;
+    const {active,id,job,other}=await copies.status({account:access.account});
+    if(!homeView || processingPhotos() || account.playing)return;
+    if(other){toast('Existe um lote de outra conta. Entre com a conta original.','warning');return;}
+    if(active)await nativeBatch({existing:{id},active:true,reopened:true});
+    else if(job && ['ready','running','interrupted'].includes(job.state))
+      await nativeBatch({existing:job,reopened:true});
+    else if(job)showNativeResult(job,true);
+  }catch(error){toast(error.message||'Não foi possível recuperar o lote.','warning');}
+  finally{recovering=false;}
+}
+
 async function startExport() {
   if (account.playing) return;
   if (preparingExport || state.exporting) return;
@@ -4835,22 +4982,14 @@ async function runExport() {
     }
   }
 
+  if (isNativeAndroid && state.mode === 'copy' && destinationHandle?.kind === 'saf-tree') {
+    return nativeBatch({allow:allowedBatchCount});
+  }
   state.results = null;
   state.exporting = true;
   ++reviewSequence;
   $('#reviewQuota').hidden = true;
-  let service = null;
-  if (isNativeAndroid && state.mode === 'copy' && destinationHandle?.kind === 'saf-tree') {
-    service = await beginCopies({
-      warn: message => toast(message, 'warn'),
-      cancel: () => {
-        exportCancelRequested = true;
-        if (cancelSaveBtn) cancelSaveBtn.disabled = true;
-      }
-    });
-  }
-  if (!service) await setKeepScreenOn(true);
-  saveProgress.report = service?.paint;
+  await setKeepScreenOn(true);
   if (cancelSaveBtn) {
     cancelSaveBtn.hidden = false;
     cancelSaveBtn.disabled = exportCancelRequested;
@@ -4872,18 +5011,14 @@ async function runExport() {
       protectedGps: true, gpsStatus: 'redacted', error: 'Dados GPS zerados/incompletos na leitura; original protegido e não substituído.'
     });
   }
-  let interrupted = false;
   const wasCancelled = () => exportCancelRequested;
   try {
     if (state.mode === 'replace') await exportReplace(results, allowedBatchCount, quota);
-    else interrupted = await exportCopies(results, allowedBatchCount, quota, service);
+    else await exportCopies(results, allowedBatchCount, quota);
   } catch (err) {
-    interrupted = true;
     toast(`Erro inesperado: ${err.message}`, 'error');
   } finally {
     const cancelled = wasCancelled();
-    saveProgress.report = null;
-    if (service) await service.finish(copySummary(results,cancelled,interrupted,saveProgress.elapsed()));
     state.exporting = false;
     if (cancelSaveBtn) {
       cancelSaveBtn.hidden = true;
@@ -4914,6 +5049,7 @@ async function runExport() {
 // Mantém a lista acumulada visível se a autorização ou a permissão falhar.
 // A máscara continua planejada sobre o lote original, antes do filtro de IDs.
 async function resumePending() {
+  if(state.results?.nativeId)return resumeNative();
   if (state.exporting || preparingExport || !state.results) return;
   const previous = state.results;
   const ids = previous.list.filter(row => outcome(row) === 'pending').map(row => row.id);
@@ -5056,9 +5192,17 @@ function renderResult() {
   card.append(icon, title, where, stats, csvBtn, diagnosticBtn);
   const notices = document.createDocumentFragment();
   appendIncomplete(notices, pending, 'Fotos pendentes por falta de créditos',
+    state.results.nativeId ? pending[0]?.error+' Retome o lote sem repetir cópias.' :
     'Quando houver créditos, retome estas fotos sem repetir as que já foram salvas. Mantenha esta sessão aberta.', true);
-  appendIncomplete(notices, cancelled, 'Fotos canceladas', 'Você cancelou o processamento. Use “Alterar configurações” para tentar novamente.');
+  appendIncomplete(notices, cancelled, 'Fotos canceladas', state.results.reopened ? 'O cancelamento foi solicitado. As cópias concluídas foram mantidas.' : 'Você cancelou o processamento. Use “Alterar configurações” para tentar novamente.');
   appendIncomplete(notices, interrupted, 'Processamento interrompido', interrupted[0]?.error || 'Verifique sua conexão e tente novamente.');
+  if(state.results.nativeId && ['interrupted','running','ready'].includes(state.results.jobState)){
+    const resume=document.createElement('button');
+    resume.className='btn primary';
+    resume.textContent='Retomar lote';
+    resume.onclick=resumeNative;
+    notices.append(resume);
+  }
   card.insertBefore(notices, csvBtn);
   if (gpsRedactedCount > 0) {
     const gpsWarning = document.createElement('p');
@@ -5188,6 +5332,10 @@ async function downloadReport() {
 }
 
 async function resetSession() {
+  if(state.results?.nativeId){
+    try{await copies.discard({id:state.results.nativeId,account:state.results.nativeAccount});}
+    catch(error){toast(error.message,'warning');return;}
+  }
   if (!isNativeAndroid) {
     // Nos dois PWAs, o refresh real recria o contexto JS e retorna à aba Fotos.
     // O APK mantém o reset em memória e preserva seus fluxos nativos.
@@ -5351,7 +5499,12 @@ setTimeout(() => offerPendingOriginalRecovery(), 0);
 const account = mountAccount({
   android: isNativeAndroidApp(),
   confirmDialog, toast,
-  free: isFreeEdition()
+  free: isFreeEdition(),
+  copiesReady: isNativeAndroid ? ()=>setTimeout(recoverNative,0) : null,
+  onAccountRemoved: isNativeAndroid ? async account=>{
+    const {job}=await copies.status({account});
+    if(job)await copies.discard({id:job.id,account});
+  } : null
 });
 
 

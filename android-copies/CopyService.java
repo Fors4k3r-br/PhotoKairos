@@ -5,44 +5,59 @@ import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.os.*;
 import android.widget.RemoteViews;
-import android.view.View;
+import org.json.*;
+import java.util.Locale;
+import com.getcapacitor.PluginCall;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSObject;
 import APP_NAMESPACE.R;
 
-// O serviço e o plugin compartilham o processo e serializam o lote na thread principal.
-// Cada autorização libera uma foto no motor existente, inclusive a verificação SAF.
+// Nenhuma referência à Activity, WebView ou ao plugin durante a execução.
 public final class CopyService extends Service {
-    static CopyService current;
-    static CopyPlugin pending;
-    private CopyPlugin owner;
-    private String id;
+    static volatile CopyService current;
+    static volatile PluginCall pending;
+    static boolean busy(){return current!=null || pending!=null;}
+    String id,account;
+    volatile boolean stopping;
+    private volatile boolean interrupted;
+    volatile JSObject last=new JSObject();
+    private volatile long started,base,refreshed;
+    private int initial=-1;
+    private volatile int total;
+    private final Runnable clock=new Runnable(){
+        @Override public void run(){
+            if(current!=CopyService.this)return;
+            if(total>0 && SystemClock.elapsedRealtime()-refreshed>=1000)refresh();
+            main.postDelayed(this,1000);
+        }
+    };
     private static final String CHANNEL = "photokairos_copies";
     private static final int ACTIVE = 1830, RESULT = 1831;
     private final Handler main = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wake;
     private NotificationManager manager;
     private PendingIntent open, cancel;
-    private int next, total;
-    private boolean stopping, queued;
-    private JSObject last = new JSObject();
-    private long refreshed;
 
-    @Override public IBinder onBind(Intent intent) { return null; }
-
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        String requested = intent == null ? null : intent.getStringExtra("id");
-        if (current != null) return START_NOT_STICKY;
-        if (pending == null || !pending.owns(requested)) {
+    @Override public IBinder onBind(Intent intent){return null;}
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        if(current!=null)return START_NOT_STICKY;
+        PluginCall call=pending;
+        if(intent==null || call==null || !call.getString("id","").equals(intent.getStringExtra("id"))){
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        owner = pending;
-        id = requested;
-        next = total = 0;
-        stopping = queued = false;
-        last = new JSObject();
+        id=call.getString("id");
+        account=call.getString("account","");
+        String token=call.getString("token","");
+        int limit=call.getInt("limit",0);
+        interrupted=false;
+        stopping=id.equals(getSharedPreferences("copy_control",MODE_PRIVATE).getString("cancel",""));
+        started=SystemClock.elapsedRealtime();
+        base=refreshed=0;
+        initial=-1;
+        total=0;
+        last=new JSObject();
         try {
             manager = getSystemService(NotificationManager.class);
             boolean visible = NotificationManagerCompat.from(this).areNotificationsEnabled();
@@ -68,52 +83,89 @@ public final class CopyService extends Service {
             wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"PhotoKairos:Copies");
             wake.setReferenceCounted(false);
             current = this;
-            heartbeat();
-            owner.ready(true,visible);
-        } catch (RuntimeException failure) {
+
+            wake.acquire(21600000L);
+            pending=null;
+            main.postDelayed(clock,1000);
+            new Thread(()->runJob(token,limit),"PhotoKairos-Copies").start();
+            JSObject reply=new JSObject();
+            reply.put("visible",visible);
+            call.resolve(reply);
+        }catch(RuntimeException error){
+            pending=null;
             release();
             stopSelf();
-            owner.ready(false,false);
+            call.reject("Não foi possível iniciar. Retome o lote.");
         }
         return START_NOT_STICKY;
     }
 
-    private final Runnable watchdog = () -> {
-        requestCancel();
-        finish("Processamento interrompido","Sem resposta do aplicativo. Confira a pasta de destino.");
-    };
-
-    private void heartbeat() {
-        main.removeCallbacks(watchdog);
-        main.postDelayed(watchdog, 180000);
-        wake.acquire(190000);
+    private void runJob(String token,int limit){
+        CopyJob worker=null;
+        String state="interrupted",message="Abra o aplicativo para retomar o lote.";
+        int saved=0,errors=0;
+        try {
+            JSONObject j=new CopyStore(this).load();
+            if(j==null || !id.equals(j.getString("id")) || !account.equals(j.getString("account")) ||
+                j.getString("state").matches("done|cancelled"))throw new IllegalStateException();
+            base=j.optLong("elapsed");
+            CopyIO io=new CopyIO(this,j,token);
+            worker=new CopyJob(j,io);
+            io.authorize();
+            if(limit>0)j.put("allow",limit);
+            worker.execute();
+            state=j.getString("state");
+            message=j.optString("reason","");
+        }catch(Exception e){
+            if(e instanceof CopyJob.Pause)message=e.getMessage();
+            if(worker!=null)try{worker.save("interrupted",message);}catch(Exception ignored){}
+        }
+        if(state.equals("cancelled") || state.equals("done"))
+            getSharedPreferences("copy_control",MODE_PRIVATE).edit().remove("cancel").apply();
+        if(worker!=null){
+            JSONArray rows=worker.job.optJSONArray("rows");
+            for(int i=0;i<rows.length();i++){
+                JSONObject r=rows.optJSONObject(i);
+                if(r.optBoolean("ok"))saved++;
+                if(r.has("error") && !"cancelled".equals(r.optString("outcome")))errors++;
+            }
+        }
+        String title=state.equals("done")?(errors==0?"Processamento concluído":"Concluído com erros"):
+            state.equals("cancelled")?"Processamento cancelado":state.equals("pending")?"Processamento parcial":"Processamento interrompido";
+        String text=saved+(saved==1?" foto salva":" fotos salvas")+" · "+time(elapsed()/1000)+"  "+message;
+        main.post(()->{if(current==this)finish(title,text);});
     }
 
-    boolean advance(int index, int count) {
-        if (stopping || count <= 0 || index != next || index >= count || (total != 0 && total != count)) return false;
-        total = count;
-        next++;
-        heartbeat();
-        return true;
+    long elapsed(){return base+SystemClock.elapsedRealtime()-started;}
+    static String time(long seconds){
+        return seconds<60?seconds+" s":seconds/60+" min "+seconds%60+" s";
     }
-
-    void update(JSObject data) {
-        if (stopping) return;
-        last = data;
-        heartbeat();
-        if (!queued) {
-            queued = true;
-            main.postDelayed(this::refresh, Math.max(0, refreshed+750-SystemClock.elapsedRealtime()));
+    void progress(int index,int count,String stage,String file){
+        if(initial<0)initial=index;
+        total=count;
+        double done=index+(stage.startsWith("Conferindo")?.85:stage.startsWith("Confirmando a")?.95:stage.startsWith("Salvando")?.35:0);
+        double speed=(done-initial)*1000/Math.max(1,SystemClock.elapsedRealtime()-started);
+        int percent=(int)(100*done/count);
+        JSObject data=new JSObject();
+        data.put("percent",percent);
+        data.put("index",index+1);
+        data.put("total",count);
+        data.put("label","Foto "+(index+1)+" de "+count+" · "+percent+"%");
+        data.put("file",file);
+        data.put("stage",stage);
+        boolean stable=speed>0 && SystemClock.elapsedRealtime()-started>=1000;
+        data.put("eta",stable?"Cerca de "+time(Math.max(1,Math.round((count-done)/speed))):"Calculando…");
+        data.put("elapsed",time(elapsed()/1000));
+        data.put("speed",stable?String.format(new Locale("pt","BR"),"%.1f %s",speed>=1?speed:speed*60,speed>=1?"fotos/s":"fotos/min"):"Calculando…");
+        last=data;
+        if(SystemClock.elapsedRealtime()-refreshed>=650){
+            refreshed=SystemClock.elapsedRealtime();
+            main.post(this::refresh);
         }
     }
-
-    private void refresh() {
-        queued = false;
-        if (current != this) return;
-        refreshed = SystemClock.elapsedRealtime();
-        try { manager.notify(ACTIVE,notification()); } catch (RuntimeException ignored) {}
+    private void refresh(){
+        if(current==this)try{manager.notify(ACTIVE,notification());}catch(RuntimeException ignored){}
     }
-
     private NotificationCompat.Builder base() {
         return new NotificationCompat.Builder(this,CHANNEL)
             .setSmallIcon(R.drawable.ic_copy_status).setContentIntent(open)
@@ -122,6 +174,7 @@ public final class CopyService extends Service {
     }
 
     private Notification notification() {
+        JSObject last=this.last;
         String title = stopping ? "Cancelando processamento…" : last.optString("label","Preparando cópias…");
         String eta = "Tempo estimado: " + last.optString("eta","Calculando…");
         int percent = last.optInt("percent",0);
@@ -129,14 +182,20 @@ public final class CopyService extends Service {
         expanded.setTextViewText(R.id.copy_title,title);
         expanded.setProgressBar(R.id.copy_bar,100,percent,total==0);
         expanded.setTextViewText(R.id.copy_eta,eta);
-        expanded.setTextViewText(R.id.copy_elapsed,"Tempo decorrido: "+last.optString("elapsed","0 s"));
+        expanded.setTextViewText(R.id.copy_elapsed,"Tempo decorrido: "+time(elapsed()/1000));
         expanded.setTextViewText(R.id.copy_speed,"Velocidade atual: "+last.optString("speed","Calculando…"));
         expanded.setTextViewText(R.id.copy_stage,"Etapa: "+last.optString("stage","Iniciando…"));
         expanded.setTextViewText(R.id.copy_file,"Arquivo: "+last.optString("file","—"));
+        RemoteViews compact=new RemoteViews(getPackageName(),R.layout.copy_progress);
+        for(int view:new int[]{R.id.copy_speed,R.id.copy_file,R.id.copy_elapsed,R.id.copy_stage})
+            compact.setViewVisibility(view,android.view.View.GONE);
+        compact.setTextViewText(R.id.copy_title,title);
+        compact.setTextViewText(R.id.copy_eta,eta);
+        compact.setProgressBar(R.id.copy_bar,100,percent,total==0);
         NotificationCompat.Builder builder = base().setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentTitle(title).setContentText(eta).setProgress(100,percent,total==0)
-            .setStyle(new NotificationCompat.DecoratedCustomViewStyle()).setCustomBigContentView(expanded)
+            .setContentTitle(title).setContentText(eta)
+            .setStyle(new NotificationCompat.DecoratedCustomViewStyle()).setCustomContentView(compact).setCustomBigContentView(expanded)
             .addAction(0,"Abrir aplicativo",open);
         if (!stopping) builder.addAction(0,"Cancelar",cancel);
         return builder.build();
@@ -148,13 +207,14 @@ public final class CopyService extends Service {
         }
     }
 
-    private void requestCancel() {
+    void requestCancel() {
         if (stopping) return;
         stopping = true;
-        owner.cancel(id);
+        getSharedPreferences("copy_control",MODE_PRIVATE).edit().putString("cancel",id).apply();
         refresh();
     }
 
+    boolean lost(){return interrupted || current!=this;}
     void finish(String title,String text) {
         release();
         stopSelf();
@@ -173,12 +233,12 @@ public final class CopyService extends Service {
     }
 
     @Override public void onTimeout(int startId,int type) {
-        requestCancel();
+        interrupted=true;
         finish("Tempo de processamento esgotado","Confira as fotos concluídas antes de continuar.");
     }
 
     @Override public void onDestroy() {
-        if (current == this) { requestCancel(); release(); }
+        if (current == this) { interrupted=true; release(); }
         super.onDestroy();
     }
 }
