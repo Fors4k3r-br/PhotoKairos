@@ -4831,7 +4831,7 @@ async function nativeBatch({allow,existing,active=false,reopened=false}={}) {
     saveProgress.hide();
     if(job?.rows){
       showNativeResult(job,reopened);
-      void account.sync();
+      void account.afterCopies(job.state==='cancelled');
     }else if(before){
       state.results=before;
       renderResult();
@@ -5506,6 +5506,7 @@ const account = mountAccount({
   android: isNativeAndroidApp(),
   confirmDialog, toast,
   free: isFreeEdition(),
+  copyPlugin: isNativeAndroid && isFreeEdition() ? copies : null,
   copiesReady: isNativeAndroid ? ()=>setTimeout(recoverNative,0) : null,
   onAccountRemoved: isNativeAndroid ? async account=>{
     const {job}=await copies.status({account});

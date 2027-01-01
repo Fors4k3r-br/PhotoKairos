@@ -24,6 +24,15 @@ public final class CopyJobTest implements CopyJob.Port {
         disk=value.toString();
         fail("checkpoint"+(++saves));
     }
+    final Set<String> pendingReleases=new HashSet<>();
+    public void queueRelease(String op){
+        assert !charged.contains(op);
+        pendingReleases.add(op);
+    }
+    void reconnect(){
+        for(String op:pendingReleases)held.remove(op);
+        pendingReleases.clear();
+    }
     public boolean reserve(String op)throws Exception {
         if(pro)throw new AssertionError("Consulta por foto no Pro");
         if(crash.equals("limit"))throw new CopyJob.Limit();
@@ -124,6 +133,15 @@ public final class CopyJobTest implements CopyJob.Port {
         CopyJob job=new CopyJob(new JSONObject(stopped.disk),stopped);
         try{job.execute(false);throw new AssertionError();}
         catch(CopyRetry.Cancelled expected){job.cancelRemaining();}
+        assert stopped.held.size()==1 && stopped.held.equals(stopped.pendingReleases);
+        stopped.reconnect();
+        assert stopped.held.isEmpty();
+        JSONObject row=new JSONObject().put("op","x");
+        assert CopyJob.releasable(row);
+        for(String key:List.of("ok","verified","uri","candidate","error")){
+            assert !CopyJob.releasable(new JSONObject(row.toString()).put(key,true));
+        }
+        assert !CopyJob.releasable(row.put("held",false));
         assert stopped.files.size()==5 && stopped.charged.size()==5;
         assert new JSONObject(stopped.disk).getString("state").equals("cancelled");
         Clock outage=new Clock();
@@ -164,6 +182,8 @@ public final class CopyJobTest implements CopyJob.Port {
             test.run();
             JSONObject state=new JSONObject(test.disk);
             if(mode.equals("cancel")){
+                assert test.pendingReleases.size()==1;
+                test.reconnect();
                 assert state.getString("state").equals("cancelled") && test.held.isEmpty() && test.files.isEmpty();
                 continue;
             }

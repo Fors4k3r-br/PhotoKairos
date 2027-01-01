@@ -1,7 +1,14 @@
-export const APP_VERSION = '0.7.20';
-export const APP_BUILD = 120;
+export const APP_VERSION = '0.7.21';
+export const APP_BUILD = 121;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.21', build: 121, date: '2027-01-01',
+    changes: [
+      'No APK Free, o cancelamento de cópias sem conexão guarda a reserva não utilizada e solicita a liberação ao reconectar ou reabrir a conta.',
+      'O painel distingue créditos aguardando liberação dos créditos em processamento e consulta o saldo após o cancelamento.'
+    ]
+  },
   {
     version: '0.7.20', build: 120, date: '2027-01-01',
     changes: [

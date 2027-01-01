@@ -32,6 +32,12 @@ for (const edition of ['free','pro']) {
     assert.ok(!service.includes('owner.cancel') && !service.includes('WebView.'));
     const io=readFileSync(join(dir,'src/main/java/br/com/photokairos/copies/CopyIO.java'),'utf8');
     const retry=readFileSync(join(dir,'src/main/java/br/com/photokairos/copies/CopyRetry.java'),'utf8');
+    const releases=readFileSync(join(dir,'src/main/java/br/com/photokairos/copies/CopyReleases.java'),'utf8');
+    assert.ok(!releases.includes('API_BASE') && !releases.includes('token='));
+    assert.ok(releases.includes('copy_releases_v1') && releases.includes('.commit()'));
+    assert.equal(releases.includes('photokairos-demo.'),process.env.VITE_DEMO_REWARDS==='true');
+    assert.ok(service.indexOf('io.release(op)')>0 && service.indexOf('io.release(op)')<service.indexOf('releases.remove(op)'));
+    assert.ok(service.includes('Aguardando liberação do crédito'));
     assert.ok(retry.includes('MAX_WAIT') && io.includes('service.retry.call('));
     assert.ok(service.includes('boolean pro=io.authorize();') && service.includes('worker.execute(pro);'));
     assert.ok(service.includes('Aguardando conexão com a internet…'));

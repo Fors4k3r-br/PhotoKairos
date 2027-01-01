@@ -17,6 +17,10 @@ import APP_NAMESPACE.R;
 public final class CopyService extends Service {
     static volatile CopyService current;
     static volatile PluginCall pending;
+    static boolean onlyReleasing(){
+        CopyService active=current;
+        return active!=null && active.releasing;
+    }
     static boolean busy(){return current!=null || pending!=null;}
     String id,account;
     volatile boolean stopping;
@@ -26,6 +30,7 @@ public final class CopyService extends Service {
     private final Object signal=new Object();
     private volatile boolean waiting;
     volatile boolean authorized;
+    volatile boolean releasing;
     private JSObject prior;
     final CopyRetry retry=new CopyRetry(new CopyRetry.Monitor(){
         public long now(){return SystemClock.elapsedRealtime();}
@@ -88,6 +93,7 @@ public final class CopyService extends Service {
         int limit=call.getInt("limit",0);
         interrupted=false;
         stopping=id.equals(getSharedPreferences("copy_control",MODE_PRIVATE).getString("cancel",""));
+        releasing=false;
         authorized=false;
         started=retry.active(SystemClock.elapsedRealtime());
         base=refreshed=0;
@@ -165,6 +171,21 @@ public final class CopyService extends Service {
             }
             state=j.getString("state");
             message=j.optString("reason","");
+            if(state.equals("cancelled") && !getPackageName().endsWith(".pro")){
+                // A fila já terminou. Manter apenas a liberação em primeiro plano,
+                // independentemente da Activity. Uma falha não reabre o lote.
+                try {
+                    CopyReleases releases=new CopyReleases(this,account);
+                    for(String op:releases.pending()){
+                        releasing=true;
+                        main.post(this::refresh);
+                        io.release(op);
+                        releases.remove(op);
+                    }
+                }catch(Exception deferred){
+                    message="Liberação pendente. Reconecte-se com a mesma conta.";
+                }
+            }
         }catch(Exception e){
             if(e instanceof CopyJob.Pause)message=e.getMessage();
             if(worker!=null)try{worker.save("interrupted",message);}catch(Exception ignored){}
@@ -225,6 +246,8 @@ public final class CopyService extends Service {
 
     private Notification notification() {
         JSObject last=this.last;
+        if(releasing)return base().setOngoing(true).setContentTitle("Processamento cancelado")
+            .setContentText("Aguardando liberação do crédito…").addAction(0,"Abrir aplicativo",open).build();
         String title = stopping ? "Cancelando processamento…" : last.optString("label","Preparando cópias…");
         String eta = last.optBoolean("waiting") ? last.optString("stage") : "Tempo estimado: " + last.optString("eta","Calculando…");
         int percent = last.optInt("percent",0);

@@ -63,7 +63,7 @@ public class CopyPlugin extends Plugin {
     }
     @PluginMethod public void discard(PluginCall call){
         try {
-            if(CopyService.busy())throw new IOException();
+            if(CopyService.busy() && !CopyService.onlyReleasing())throw new IOException();
             JSONObject j=store().load();
             if(j!=null && (!j.getString("id").equals(call.getString("id")) ||
                     !j.getString("account").equals(call.getString("account"))))throw new IOException();
@@ -73,11 +73,27 @@ public class CopyPlugin extends Plugin {
             call.resolve();
         }catch(Exception e){call.reject("Não foi possível encerrar este lote.");}
     }
+    @PluginMethod public void releases(PluginCall call){
+        try {
+            String account=call.getString("account","");
+            CopyReleases store=new CopyReleases(getContext(),account);
+            if(call.getBoolean("deleted",false)){
+                store.clear();
+            }else if(call.getString("confirmed")!=null)store.remove(call.getString("confirmed"));
+            CopyService s=CopyService.current;
+            JSObject reply=new JSObject();
+            reply.put("active",s!=null && s.releasing && account.equals(s.account));
+            reply.put("operations",new JSONArray(store.pending()));
+            reply.put("recent",store.recent());
+            call.resolve(reply);
+        }catch(Exception e){call.reject("Não foi possível consultar as liberações.");}
+    }
+
     @PluginMethod public void status(PluginCall call){
         try {
             JSObject reply=new JSObject();
             CopyService s=CopyService.current;
-            if(s!=null && s.account.equals(call.getString("account"))){
+            if(s!=null && !s.releasing && s.account.equals(call.getString("account"))){
                 reply.put("active",true);
                 reply.put("authorized",s.authorized);
                 reply.put("id",s.id);

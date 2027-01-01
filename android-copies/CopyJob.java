@@ -8,6 +8,7 @@ import java.util.UUID;
 final class CopyJob {
     interface Port {
         void persist(JSONObject job) throws Exception;
+        void queueRelease(String operation) throws Exception;
         boolean reserve(String operation) throws Exception;
         void settle(String operation, boolean commit) throws Exception;
         void write(JSONObject row, int index) throws Exception;
@@ -37,7 +38,19 @@ final class CopyJob {
         return proApk;
     }
 
+    // A resposta da reserva pode ter se perdido. Jamais cancelar uma cópia
+    // verificada ou uma escrita cujo resultado ainda precise ser conferido.
+    static boolean releasable(JSONObject row){
+        return row.has("op") && !row.optBoolean("ok") && !row.optBoolean("verified")
+            && !row.has("uri") && !row.has("candidate") && !row.has("error")
+            && (!row.has("held") || row.optBoolean("held"));
+    }
     void cancelRemaining() throws Exception {
+        JSONArray rows=job.getJSONArray("rows");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            if(releasable(row))port.queueRelease(row.getString("op"));
+        }
         save("cancelled","Cancelamento solicitado.");
         for(int i=0;i<job.getJSONArray("rows").length();i++)port.remove(i);
     }
@@ -57,6 +70,7 @@ final class CopyJob {
                 r.put("op",UUID.randomUUID().toString());
                 port.persist(job);
             }
+            if(port.cancelled() && releasable(r)){cancelRemaining();return;}
             String op=r.getString("op");
             if (r.optBoolean("held") && !r.optBoolean("verified") && !r.has("uri") && !r.has("candidate"))
                 r.remove("held");
@@ -74,8 +88,10 @@ final class CopyJob {
                 port.persist(job);
             }
             if(!r.optBoolean("verified") && !r.has("failure")) {
-                if(port.cancelled() && !r.has("uri") && !r.has("candidate"))
-                    r.put("failure","Cancelada pelo usuário.");
+                if(port.cancelled() && !r.has("uri") && !r.has("candidate")){
+                    cancelRemaining();
+                    return;
+                }
                 else {
                     port.progress(i,rows.length(),"Salvando na pasta",name);
                     port.write(r,i);

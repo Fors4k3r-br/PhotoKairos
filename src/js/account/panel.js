@@ -1,3 +1,4 @@
+import {reconcileCopies,reservationCounts} from './copyReleases.js';
 import {installResume} from './resume.js';
 import {runDeletion,deletionError} from './deletion.js';
 import {explain} from './api.js';
@@ -30,7 +31,9 @@ function showBalance(node, result) {
   add(base?'Créditos adicionais':'Créditos de vídeos', photos(result.bonusPhotos));
   add('Fotos utilizadas', photos(result.usedPhotos ?? result.dailyLimit - result.remainingPhotos - (result.reservedPhotos || 0)));
   if (result.legacyUsed) add('Cobertas pelo saldo anterior', photos(result.legacyUsed));
-  if (result.reservedPhotos) add('Em processamento', photos(result.reservedPhotos));
+  const {processing,releasing}=reservationCounts(result);
+  if (processing) add('Em processamento', photos(processing));
+  if (releasing) add('Aguardando liberação', photos(releasing));
   add('Saldo disponível', result.dailyLimit ? result.remainingPhotos + ' de ' + result.dailyLimit + ' fotos' : '0 fotos');
   if (base && !result.bonusPhotos) add('Renovação', 'À meia-noite (Brasília)');
   node.append(details);
@@ -46,7 +49,7 @@ function showBalance(node, result) {
   }
 }
 
-export function mountAccount({ android, free, confirmDialog, toast, copiesReady, onAccountRemoved }) {
+export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, copiesReady, onAccountRemoved }) {
   const el = id => document.getElementById(id);
   const login = el('accountLogin'), logout = el('accountLogout'), refresh = el('accountRefresh');
   const button = el('googleButton'), profile = el('accountProfile'), balance = el('accountBalance');
@@ -58,6 +61,19 @@ export function mountAccount({ android, free, confirmDialog, toast, copiesReady,
   const remove=el('accountDelete');
   let deleting=false, lastAttempt=0, accountId=null;
   const enabled = android && free;
+  let releaseTimer, watching=false;
+  function watchReleases(){
+    clearTimeout(releaseTimer);
+    if(!watching || !session || document.hidden || navigator.onLine===false)return;
+    releaseTimer=setTimeout(async()=>{
+      if(!watching || !session || document.hidden)return;
+      await sync(true);
+      if(watching)watchReleases();
+    },5000);
+  }
+  if(enabled && copyPlugin)document.addEventListener('visibilitychange',()=>{
+    if(watching && !document.hidden)void sync(true).finally(watchReleases);
+  });
   function observeStatus(result) {
     accountId=result.accountId;
     copiesReady?.();
@@ -153,6 +169,8 @@ export function mountAccount({ android, free, confirmDialog, toast, copiesReady,
   async function leave(expired = false) {
     const run = ++generation;
     clearTimeout(timer);
+    clearTimeout(releaseTimer);
+    watching=false;
     session = null;
     accountId=null;
     transient = false;
@@ -191,7 +209,16 @@ export function mountAccount({ android, free, confirmDialog, toast, copiesReady,
       render('Consultando a conta…');
     }
     try {
-      const result = await (android && free ? syncQuota(session) : getStatus(session));
+      const current=session;
+      let result = await (android && free ? syncQuota(session) : getStatus(session));
+      if(enabled && copyPlugin && run===generation){
+        const valid=()=>run===generation && session===current && current.expires>Date.now();
+        result=await reconcileCopies(result,current,copyPlugin,valid);
+        if(run!==generation)return;
+        if(!valid()){busy=false;return leave(true);}
+        watching=!!result.pendingReleases;
+        watchReleases();
+      }
       if (run !== generation) return;
       lastSync = Date.now();
       observeStatus(result);
@@ -303,6 +330,9 @@ export function mountAccount({ android, free, confirmDialog, toast, copiesReady,
         status:note=>{ if(valid()) render(note); }});
       if(!deleted) return cancelled();
       if(session!==current || run!==generation) return;
+      if(enabled && copyPlugin && accountId){
+        try {await copyPlugin.releases({account:accountId,deleted:true});} catch {}
+      }
       try { await onAccountRemoved?.(accountId); } catch {}
       try { clearAccountUsage(accountId); } catch {}
       deleting=false;
@@ -339,6 +369,13 @@ export function mountAccount({ android, free, confirmDialog, toast, copiesReady,
   const ready = restore();
   return {
     sync, earn,
+    afterCopies(cancelled){
+      if(cancelled && enabled && copyPlugin){
+        watching=true;
+        watchReleases();
+      }
+      return sync();
+    },
     async copyAccess(){
       await ready;
       if(!android || !session || !accountId || session.expires<=Date.now())return null;

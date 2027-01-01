@@ -106,7 +106,9 @@ Depois da preparação, o serviço Android controla a fila, a autorização da c
 
 - No Pro, espere a confirmação de que o lote está preparado. A licença é validada a cada início do serviço, inclusive após parada forçada. As cópias locais já autorizadas continuam sem rede enquanto o serviço estiver ativo. Uma pasta na nuvem pode exigir conexão.
 - No Free, falhas temporárias fazem o serviço repetir a mesma solicitação após 1, 2, 4, 8 e depois 10 segundos por tentativa. A espera automática dura até dez minutos por operação, além de eventual requisição em andamento. O tempo de espera fica fora das métricas. Se o prazo acabar, use **Retomar lote** após a reconexão.
-- Cancelar impede novas gravações. Se a última foto já foi gravada, o serviço ainda tenta confirmar o débito. Uma reserva sem gravação e sem resposta pode ficar bloqueada até expirar no servidor (15 minutos).
+- Cancelar impede novas gravações. Se a última foto já foi gravada, o serviço ainda tenta confirmar o débito. No APK Free, se faltar a resposta de uma reserva e a foto não tiver sido gravada, o serviço guarda o identificador da operação antes de encerrar o lote. A notificação informa que a liberação está pendente. Ao reconectar, o serviço solicita o cancelamento ao servidor com o mesmo identificador. Enquanto finaliza essa solicitação, aguarde antes de iniciar outra exportação.
+- A lista de liberações fica separada do lote e vinculada à conta e ao ambiente. Ela não contém fotos nem tokens. Se o Android encerrar o serviço, a próxima sincronização com a mesma conta retoma a liberação, inclusive após **Nova sessão**. O saldo é consultado novamente no servidor. A validade das reservas continua sendo de 15 minutos. A lista local descarta entradas antigas após 20 minutos.
+- O painel distingue **Aguardando liberação** de **Em processamento**. Como a API informa apenas o total reservado, a classificação usa as pendências locais até o limite do total informado. Em vários dispositivos essa divisão pode ser aproximada. O saldo disponível é sempre o valor retornado pela API.
 
 ### Recuperação
 

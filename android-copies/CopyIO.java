@@ -18,6 +18,10 @@ final class CopyIO implements CopyJob.Port {
     final String token;
     CopyIO(CopyService s,JSONObject j,String t){service=s;job=j;token=t;store=new CopyStore(s);}
     @Override public void persist(JSONObject data) throws Exception {if(service.lost())throw new IOException();store.save(data.put("elapsed",service.elapsed()));}
+    @Override public void queueRelease(String op)throws Exception {
+        if(!service.getPackageName().endsWith(".pro"))
+            new CopyReleases(service,job.getString("account")).enqueue(op);
+    }
     @Override public void remove(int i){store.file(i).delete();}
     @Override public boolean cancelled(){return service.stopping;}
     @Override public void progress(int index,int total,String stage,String file){service.progress(index,total,stage,file);}
@@ -43,6 +47,14 @@ final class CopyIO implements CopyJob.Port {
                 }
                 int code=c.getResponseCode();
                 if(code>=500 || code==429 || code==408)throw new CopyRetry.Busy();
+                if(code==409 && action.equals("cancel")){
+                    // O pedido de reserva pode nem ter chegado ao servidor.
+                    try(InputStream stream=c.getErrorStream()){
+                        if(stream!=null && "operation-id-conflict".equals(new JSONObject(
+                            new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8)).readLine()).optString("error")))
+                            throw new NoReservation();
+                    }
+                }
                 if(code==401)throw new CopyJob.Pause("Entre novamente para retomar.");
                 if(code==409 && (action.equals("reserve") || action.equals("commit"))){
                     try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getErrorStream()))){
@@ -58,6 +70,17 @@ final class CopyIO implements CopyJob.Port {
                 }
             }finally{c.disconnect();}
         });
+    }
+    static final class NoReservation extends CopyJob.Pause {
+        NoReservation(){super("Reserva não localizada.");}
+    }
+    void release(String op)throws Exception {
+        try{settle(op,false);}
+        catch(NoReservation absent){
+            // A primeira solicitação pode ainda estar em trânsito.
+            Thread.sleep(1500);
+            try{settle(op,false);}catch(NoReservation again){return;}
+        }
     }
     boolean authorize() throws Exception {
         JSONObject s=api("status",null);
