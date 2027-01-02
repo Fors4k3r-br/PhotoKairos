@@ -99,6 +99,7 @@ public final class CopyService extends Service {
         id=call.getString("id");
         account=call.getString("account","");
         String token=call.getString("token","");
+        boolean recovery=call.getBoolean("recovery",false);
         int limit=call.getInt("limit",0);
         interrupted=false;
         stopping=id.equals(getSharedPreferences("copy_control",MODE_PRIVATE).getString("cancel",""));
@@ -138,7 +139,7 @@ public final class CopyService extends Service {
             wake.acquire(21600000L);
             pending=null;
             main.postDelayed(clock,1000);
-            new Thread(()->runJob(token,limit),"PhotoKairos-Copies").start();
+            new Thread(()->runJob(token,limit,recovery),"PhotoKairos-Copies").start();
             JSObject reply=new JSObject();
             reply.put("visible",visible);
             call.resolve(reply);
@@ -151,7 +152,7 @@ public final class CopyService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void runJob(String token,int limit){
+    private void runJob(String token,int limit,boolean recovery){
         CopyJob worker=null;
         String state="interrupted",message="Abra o aplicativo para retomar o lote.";
         int saved=0,errors=0;
@@ -171,6 +172,10 @@ public final class CopyService extends Service {
             tracker.start();
             CopyIO io=new CopyIO(this,j,token);
             worker=new CopyJob(j,io);
+            if(recovery || !"ready".equals(j.optString("state"))){
+                CopyIO.trace(j,-1,"retry_start");
+                io.persist(j);
+            }
             try {
                 boolean pro=io.authorize();
                 authorized=true;
@@ -219,7 +224,10 @@ public final class CopyService extends Service {
             }
         }catch(Exception e){
             if(e instanceof CopyJob.Pause)message=e.getMessage();
-            if(worker!=null)try{worker.save("interrupted",message);}catch(Exception ignored){}
+            if(worker!=null)try{
+                CopyIO.trace(worker.job,-1,"interrupted_"+e.getClass().getSimpleName());
+                worker.save("interrupted",message);
+            }catch(Exception ignored){}
         }
         if(state.equals("cancelled") || state.equals("done"))
             getSharedPreferences("copy_control",MODE_PRIVATE).edit().remove("cancel").apply();

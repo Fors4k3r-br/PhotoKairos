@@ -1,7 +1,14 @@
-export const APP_VERSION = '0.7.25';
-export const APP_BUILD = 125;
+export const APP_VERSION = '0.7.26';
+export const APP_BUILD = 126;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.26', build: 126, date: '2027-01-02',
+    changes: [
+      'Nos APKs Free e Pro, a recuperação reconhece cópias completas, reconstrói gravações interrompidas identificadas e usa outro nome quando o destino é incerto.',
+      'A validação da conta tenta novamente após a reconexão. O diagnóstico registra as tentativas e as decisões de recuperação.'
+    ]
+  },
   {
     version: '0.7.25', build: 125, date: '2027-01-02',
     changes: [

@@ -52,7 +52,7 @@ function showBalance(node, result) {
   }
 }
 
-export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, copiesReady, recoveryIssue, onAccountRemoved }) {
+export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, copiesReady, recoveryWaiting, recoveryIssue, onAccountRemoved }) {
   const el = id => document.getElementById(id);
   const login = el('accountLogin'), logout = el('accountLogout'), refresh = el('accountRefresh');
   const button = el('googleButton'), profile = el('accountProfile'), balance = el('accountBalance');
@@ -403,11 +403,12 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
   if (channel) channel.onmessage = restore;
   installResume({win:window,doc:document,refresh:()=>{
     if(releases.pending){releases.reconnect();return;}
+    if(recoveryWaiting?.())return;
     return sync(true,true);
   },
     android,available:()=>!!session && !deleting && !playing,lastAttempt:()=>lastAttempt});
   function resume() {
-    if (session && !releases.pending && !document.hidden && (Date.now() >= session.expires || Date.now() - lastSync > 60000)) sync();
+    if (!recoveryWaiting?.() && session && !releases.pending && !document.hidden && (Date.now() >= session.expires || Date.now() - lastSync > 60000)) sync();
   }
   if(android) document.addEventListener('visibilitychange',resume);
   new MutationObserver(() => {

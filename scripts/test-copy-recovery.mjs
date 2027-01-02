@@ -64,3 +64,54 @@ assert.match(check,/!CopyService\.busy\(\)/);
 assert.deepEqual([...check.matchAll(/reply\.put\("([^"]+)"/g)].map(m=>m[1]),['pending']);
 assert.doesNotMatch(check,/\.save\(|\.clear\(|\.start\(|\.delete\(/);
 console.log('OK: aviso local, privacidade, saída, corrida de validação, sessão e tempo de recuperação.');
+
+for(const mode of ['recover','exhaust','login','reset','hidden']){
+  const win=Object.assign(new EventTarget(),{navigator:{onLine:false},document:new EventTarget()});
+  let timer,clock=100,calls=0,message,dismiss;
+  win.setTimeout=(fn,delay)=>{assert.ok(!timer);timer={fn,delay};return 1;};
+  win.clearTimeout=()=>{timer=null;};
+  const tick=async delay=>{
+    assert.equal(timer.delay,delay);
+    const {fn}=timer;timer=null;clock+=delay;
+    await fn();
+  };
+  const monitor=monitorRecovery({win,openedAt:100,now:()=>clock,canShow:()=>true,
+    view:{show(text){message=text;return true;},close(){},onDismiss(fn){dismiss=fn;}},
+    plugin:{async hasPending(){return {pending:true};}},
+    retry:async()=>{
+      calls++;
+      if(mode==='recover'&&calls===2)monitor.ready();
+      else monitor.issue('unavailable');
+    }});
+  await flush();
+  assert.ok(!timer);
+  if(mode==='recover')dismiss();
+  win.navigator.onLine=true;
+  win.dispatchEvent(new Event('online'));
+  if(mode==='reset')monitor.reset();
+  if(mode==='login')monitor.issue('login');
+  if(mode==='hidden'){
+    win.document.hidden=true;await tick(250);assert.equal(calls,0);
+    win.document.hidden=false;win.document.dispatchEvent(new Event('visibilitychange'));
+    await tick(250);assert.equal(calls,1);
+    win.navigator.onLine=false;win.dispatchEvent(new Event('offline'));
+  }
+  if(mode==='exhaust'){
+    for(const delay of [250,1000,2500,5000,10000,20000])await tick(delay);
+    assert.match(message,/Atualizar/);assert.equal(calls,6);
+  }
+  if(mode==='recover'){
+    await tick(250);await tick(1000);
+    assert.equal(calls,2);
+    monitor.starting();
+    const first=monitor.result({events:[]});
+    clock+=500;
+    monitor.starting();
+    const second=monitor.result({events:[{state:'running',at:clock}]});
+    assert.equal(first.events.at(-1).event,'resumeUnconfirmed');
+    assert.equal(second.events.filter(e=>e.event==='resumeRequested').length,2);
+    assert.equal(second.events.at(-1).event,'resumed');
+  }
+  assert.ok(!timer);
+}
+console.log('OK: validação automática limitada, segundo plano, login e histórico de retomadas.');
