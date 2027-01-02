@@ -4512,14 +4512,15 @@ async function exportCopies(results, maxCount = null, quota = null) {
     ? { write: [0, 'gravando a data'], verify: [0.4, 'verificando'], save: [0.65, 'salvando na pasta'], check: [0.85, 'conferindo a cópia'] }
     : { write: [0, 'gravando a data'], verify: [0.5, 'verificando'], save: [0.9, 'enviando para download'] };
 
+  try {
   for (let i = 0; i < total; i++) {
     if (exportCancelRequested) break;
     let reservation = null;
     if (quota) {
-      try { reservation = await quota.reserve(); }
+      try { reservation = await quota.reserve(total-i); }
       catch (error) { quotaStopped = error.code === 'QUOTA_LIMIT'; stopReason = error.message; toast(stopReason, 'warn'); break; }
       if (exportCancelRequested) {
-        await quota.finish(reservation, false).catch(() => toast('Liberação de saldo pendente.', 'warn'));
+        await quota.finish(reservation, false,true).catch(() => toast('Liberação de saldo pendente.', 'warn'));
         break;
       }
     }
@@ -4542,13 +4543,16 @@ async function exportCopies(results, maxCount = null, quota = null) {
     processed = i + 1;
     // Uma falha de rede após a gravação nunca dispara restauração do arquivo.
     if (reservation) {
-      try { await quota.finish(reservation, saved); }
+      try { await quota.finish(reservation, saved,exportCancelRequested || i+1===total); }
       catch {
         stopReason = 'Sincronização pendente. Reconecte-se e atualize Minha conta.';
         toast(stopReason, 'warn');
         break;
       }
     }
+  }
+  } finally {
+    if(quota?.flush)await quota.flush().catch(()=>toast('Sincronização pendente. Reconecte-se e atualize Minha conta.', 'warn'));
   }
   for (const { item, date } of allPairs.slice(processed)) {
     upsertExportResult(results, { id: item.id, name: item.file.name, oldDate: formatExifDate(item.metadataDate, true) || '', newDate: formatDate(date, true), gpsStatus: item.gpsStatus || 'not_checked', ok: false, savedAs: '', confirmed: '', outcome: exportCancelRequested ? 'cancelled' : stopReason && !quotaStopped ? 'interrupted' : 'pending',
@@ -4648,14 +4652,15 @@ async function exportReplace(results, maxCount = null, quota = null) {
   let stopReason = '';
   let quotaStopped = false;
   const preserveLastModified = getPreserveLastModified();
+  try {
   for (let i = 0; i < total; i++) {
     if (exportCancelRequested) break;
     let reservation = null;
     if (quota) {
-      try { reservation = await quota.reserve(); }
+      try { reservation = await quota.reserve(total-i); }
       catch (error) { quotaStopped = error.code === 'QUOTA_LIMIT'; stopReason = error.message; toast(stopReason, 'warn'); break; }
       if (exportCancelRequested) {
-        await quota.finish(reservation, false).catch(() => toast('Liberação de saldo pendente.', 'warn'));
+        await quota.finish(reservation, false,true).catch(() => toast('Liberação de saldo pendente.', 'warn'));
         break;
       }
     }
@@ -4733,13 +4738,16 @@ async function exportReplace(results, maxCount = null, quota = null) {
     processed = i + 1;
     // Uma falha de rede após a gravação nunca dispara restauração do arquivo.
     if (reservation) {
-      try { await quota.finish(reservation, saved); }
+      try { await quota.finish(reservation, saved,exportCancelRequested || i+1===total); }
       catch {
         stopReason = 'Sincronização pendente. Reconecte-se e atualize Minha conta.';
         toast(stopReason, 'warn');
         break;
       }
     }
+  }
+  } finally {
+    if(quota?.flush)await quota.flush().catch(()=>toast('Sincronização pendente. Reconecte-se e atualize Minha conta.', 'warn'));
   }
   for (const { item, date } of allPairs.slice(processed)) {
     upsertExportResult(results, { id: item.id, name: item.file.name, oldDate: formatExifDate(item.metadataDate, true) || '', newDate: formatDate(date, true), gpsStatus: item.gpsStatus || 'not_checked', ok: false, savedAs: '', confirmed: '', outcome: exportCancelRequested ? 'cancelled' : stopReason && !quotaStopped ? 'interrupted' : 'pending',
@@ -5202,7 +5210,7 @@ function renderResult() {
   const notices = document.createDocumentFragment();
   appendIncomplete(notices, pending, 'Fotos pendentes por falta de créditos',
     state.results.nativeId ? pending[0]?.error+' Retome o lote sem repetir cópias.' :
-    'Quando houver créditos, retome estas fotos sem repetir as que já foram salvas. Mantenha esta sessão aberta.', true);
+    (isNativeAndroid ? `Saldo insuficiente: ${list.filter(r=>r.ok).length} de ${list.length} fotos foram processadas. ` : '') + 'Quando houver créditos, retome estas fotos sem repetir as que já foram salvas. Mantenha esta sessão aberta.', true);
   appendIncomplete(notices, cancelled, 'Fotos canceladas', state.results.reopened ? 'O cancelamento foi solicitado. As cópias concluídas foram mantidas.' : 'Você cancelou o processamento. Use “Alterar configurações” para tentar novamente.');
   appendIncomplete(notices, interrupted, 'Processamento interrompido', interrupted[0]?.error || 'Verifique sua conexão e tente novamente.');
   if(state.results.nativeId && ['interrupted','running','ready'].includes(state.results.jobState)){

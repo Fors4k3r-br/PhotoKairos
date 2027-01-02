@@ -59,7 +59,7 @@ try {
   assert.deepEqual(delays,[1000,2000,3000,4000,6000]);
   assert.equal(hits,prev+12);
   resetMetrics();
-  const job={id:'secret',network:{calls:{reserve:3,status:1,commit:2,cancel:1},requestMs:75}};
+  const job={id:'secret',network:{calls:{reserve:3,status:1,commit:2,cancel:1},byTypeMs:{reserve:45,commit:30},requestMs:75}};
   nativeMetrics(job,false);nativeMetrics(job,false);
   await getStatus(session,{fresh:true});
   assert.equal(snapshot().totalCalls,8);
@@ -68,6 +68,8 @@ try {
   releaseMetrics({id:job.id,network:{...job.network,calls:{...job.network.calls,cancel:2}}});
   assert.equal(snapshot().totalCalls,9);
   assert.ok(snapshot().requestMs>=75);
+  assert.equal(snapshot().byTypeMs.reserve,45);
+  assert.equal(snapshot().byTypeMs.commit,30);
   assert.equal(snapshot().calls.ssv,null);
   assert.doesNotMatch(JSON.stringify(snapshot()),/secret|fake|operationId/);
   resetMetrics();assert.equal(snapshot().totalCalls,0);

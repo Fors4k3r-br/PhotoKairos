@@ -57,7 +57,7 @@ public class CopyPlugin extends Plugin {
             if(preparing==null || !preparing.equals(call.getString("id")) || CopyService.busy())throw new IOException();
             JSONObject j=call.getData().getJSONObject("job");
             JSONArray rows=j.getJSONArray("rows");
-            if(rows.length()==0 || !j.getString("tree").startsWith("content://"))throw new IOException();
+            if(j.has("block")||rows.length()==0 || !j.getString("tree").startsWith("content://"))throw new IOException();
             for(int i=0;i<rows.length();i++){
                 JSONObject row=rows.getJSONObject(i);
                 if(row.has("op")||row.has("uri")||row.has("held")||row.has("verified"))throw new IOException();
@@ -90,7 +90,11 @@ public class CopyPlugin extends Plugin {
             CopyService s=CopyService.current;
             JSObject reply=new JSObject();
             reply.put("active",s!=null && s.releasing && account.equals(s.account));
-            reply.put("operations",new JSONArray(store.pending()));
+            java.util.List<String> ops=store.pending();
+            int photos=0;
+            for(String id:ops)photos+=store.count(id);
+            reply.put("operations",new JSONArray(ops));
+            reply.put("photos",photos);
             reply.put("recent",store.recent());
             call.resolve(reply);
         }catch(Exception e){call.reject("Não foi possível consultar as liberações.");}
@@ -111,6 +115,7 @@ public class CopyPlugin extends Plugin {
                 JSONObject j=store().load();
                 if(j!=null && j.getString("account").equals(call.getString("account"))) {
                     j.remove("tree");
+                    j.remove("block");
                     JSONArray rows=j.getJSONArray("rows");
                     for(int i=0;i<rows.length();i++)
                         for(String key:new String[]{"uri","hash","op","held","candidate"})rows.getJSONObject(i).remove(key);

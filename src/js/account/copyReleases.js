@@ -15,7 +15,7 @@ export async function reconcileCopies(status, session, plugin, valid, send=usage
   const ids=list.operations || [];
   // A notificação pode ter finalizado entre a consulta do saldo e a leitura da fila.
   if(!ids.length)return list.recent && status.reservedPhotos && valid()?read(session):status;
-  const pending=()=>({...status,pendingReleases:ids.length});
+  const pending=()=>({...status,pendingReleases:list.photos??ids.length});
   if(list.active || !valid())return pending();
   for(const id of ids){
     if(!valid() || !/^[a-f0-9-]{36}$/.test(id))return pending();

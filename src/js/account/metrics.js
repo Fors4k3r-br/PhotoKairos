@@ -1,7 +1,7 @@
 // Apenas contadores e durações. Nenhuma URL, credencial ou identificação no relatório.
 const types=['status','reserve','commit','cancel','intent','claim'];
 function empty(){
-  return {calls:Object.fromEntries(types.map(k=>[k,0])),requestMs:0,cacheHits:0,shared:0};
+  return {calls:Object.fromEntries(types.map(k=>[k,0])),byTypeMs:Object.fromEntries(types.map(k=>[k,0])),requestMs:0,cacheHits:0,shared:0};
 }
 let current=empty(), native=new Map(), prior=null;
 export function resetMetrics(){current=empty();native.clear();prior=null;}
@@ -12,7 +12,7 @@ export function measure(path){
   if(!types.includes(type))return ()=>{};
   const target=current,start=performance.now();
   target.calls[type]++;
-  return ()=>{target.requestMs+=performance.now()-start;};
+  return ()=>{const ms=performance.now()-start;target.byTypeMs[type]+=ms;target.requestMs+=ms;};
 }
 export function nativeMetrics(job,reopened){
   if(reopened && job.clientMetrics && !prior)prior=job.clientMetrics;
@@ -27,8 +27,10 @@ export function snapshot(includeNative=true){
   for(const data of [current,prior,...(includeNative?native.values():[])]){
     if(!data)continue;
     for(const key of types)result.calls[key]+=Number(data.calls?.[key])||0;
+    for(const key of types)result.byTypeMs[key]+=Number(data.byTypeMs?.[key])||0;
     for(const key of ['requestMs','cacheHits','shared'])result[key]+=Number(data[key])||0;
   }
+  for(const k of types)result.byTypeMs[k]=Math.round(result.byTypeMs[k]);
   result.requestMs=Math.round(result.requestMs);
   result.totalCalls=Object.values(result.calls).reduce((a,b)=>a+b,0);
   result.calls.ssv=null; // Callback entre Google e Worker, invisível ao cliente.

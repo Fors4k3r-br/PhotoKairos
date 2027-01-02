@@ -1,3 +1,4 @@
+import { demoBlock } from './demoBlocks.js';
 import { scheduled } from './maintenance.js';
 // Entrada exclusiva de demonstração. O SDK local não comprova uma exibição via SSV.
 import { createWorker } from './index.js';
@@ -33,7 +34,7 @@ async function reward(request, env, userId, today) {
     remainingPhotos:Math.max(0,row.bonusPhotos-row.usedPhotos+row.legacyUsed-row.reservedPhotos)})
     : Response.json({error:'demo-forbidden'}, {status:403});
 }
-const worker = createWorker(reward);
+const worker = createWorker(Object.assign(reward,{block:demoBlock}));
 export default {
   scheduled(event,env) {
     if(!env.DEMO_DB || env.DB) throw new Error('invalid_demo_binding');

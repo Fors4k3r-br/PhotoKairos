@@ -13,8 +13,8 @@ assert.match(emptyState, /class="btn primary" for="zipFiles"/, 'Importar ZIP dev
 assert.match(emptyState, /class="btn secondary js-pick-files" for="files"/, 'Escolher fotos deve deixar de ser principal');
 assert.match(app, /if \(pendingCount && isFreeEdition\(\) && isNativeAndroidApp\(\)\) \{\s*for \(let attempt = 0; attempt < 2; attempt\+\+\) \{\s*try \{ quota = await account.authorize\(\)/);
 assert.equal((app.match(/account\.authorize\(\)/g) || []).length, 1);
-assert.equal((app.match(/await quota\.reserve\(\)/g) || []).length, 2);
-assert.equal((app.match(/await quota\.finish\(reservation, saved\)/g) || []).length, 2);
+assert.equal((app.match(/await quota\.reserve\(total-i\)/g) || []).length, 2);
+assert.equal((app.match(/await quota\.finish\(reservation, saved,exportCancelRequested \|\| i\+1===total\)/g) || []).length, 2);
 assert.doesNotMatch(app, /recordFreePhotosProcessed|showFreeRewardedAd|initializeFreeAdConsent|assertFreeQuotaStorage/);
 assert.equal(CHANGELOG[0]?.version, APP_VERSION, 'a entrada mais recente do changelog deve corresponder à versão oficial');
 assert.equal(CHANGELOG[0]?.build, APP_BUILD, 'a entrada mais recente do changelog deve corresponder ao build oficial');

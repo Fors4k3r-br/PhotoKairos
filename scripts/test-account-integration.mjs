@@ -108,6 +108,9 @@ try {
   assert.deepEqual(reservationCounts(during),{processing:0,releasing:1});
   assert.deepEqual(reservationCounts({...during,reservedPhotos:3}),{processing:2,releasing:1});
   active=false;
+  const waiting=await reconcileCopies({...reservedStatus,reservedPhotos:10},session,
+    {releases:async()=>({active:true,operations:[lost],photos:10})},()=>true);
+  assert.deepEqual(reservationCounts(waiting),{processing:0,releasing:10});
   const wrong={...reservedStatus,accountId:'another'};
   assert.equal(await reconcileCopies(wrong,session,plugin,()=>true),wrong);
   await reconcileCopies(reservedStatus,session,plugin,()=>false);
@@ -198,6 +201,9 @@ try {
   const login = {idToken:fixture('local-free')};
   assert.equal((await call('auth/google',login,null,{...demoEnv,DEMO_EMAIL:'other@example.invalid'})).status,403);
   const token = (await (await call('auth/google',login)).json()).sessionToken;
+  const demoStatus=await sandbox.fetch(new Request("https://example.invalid/api/status",{headers:{Authorization:"Bearer "+token}}),demoEnv);
+  assert.equal((await demoStatus.json()).blockSize,10);
+  assert.equal((await getStatus(other)).blockSize,undefined);
   const bonus = {operationId:crypto.randomUUID(),quotaDate:status.quotaDate,amount:999};
   const grant = (body=bonus) => call('demo/reward',body,token);
   assert.equal((await call('demo/reward',bonus,session.token)).status,401);
@@ -219,6 +225,7 @@ try {
   assert.equal((await getStatus(other)).rewardCount,before.rewardCount+2);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_events WHERE source='demo'").get().n,2);
   console.log('OK: isolamento das sessões, conta autorizada, data, plano, repetição e bônus fixo.');
+  await (await import("./test-demo-blocks.mjs")).testBlocks(db,call,token);
   await testSSV({db,env,call,worker,session});
   const {testMaintenance}=await import('./test-maintenance.mjs');
   await testMaintenance({fixture,db,env,call,worker,session,sandbox,demoEnv,login,token});

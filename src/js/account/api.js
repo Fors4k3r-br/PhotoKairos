@@ -108,19 +108,19 @@ async function readStatus(session,operationId) {
   return data;
 }
 
-export async function usage(session, action, operationId) {
+export async function usage(session, action, operationId, photoCount) {
   invalidateStatus(session);
-  try {return await sendUsage(session, action, operationId);}
+  try {return await sendUsage(session, action, operationId, photoCount);}
   finally {invalidateStatus(session);}
 }
-async function sendUsage(session, action, operationId) {
+async function sendUsage(session, action, operationId, photoCount) {
   if (!['reserve','commit','cancel'].includes(action)) throw new Error('Operação inválida');
   const response = await request('/api/' + action, {
     method: 'POST', headers: { Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ operationId })
+    body: JSON.stringify({ operationId, photoCount })
   });
-  if (response.ok !== true || !(action === 'reserve' ? response.reserved === true || response.unlimited === true
-    : action === 'commit' ? response.chargedPhotos === 1 : response.cancelled === true)) {
+  if (response.ok !== true || !(action === 'reserve' ? (photoCount === undefined ? response.reserved === true : Number.isInteger(response.reserved) && response.reserved>0 && response.reserved<=photoCount) || response.unlimited === true
+    : action === 'commit' ? response.chargedPhotos === (photoCount ?? 1) : response.cancelled === true)) {
     throw new Error('Confirmação inválida');
   }
   return response;

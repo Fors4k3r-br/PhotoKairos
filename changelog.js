@@ -1,7 +1,15 @@
-export const APP_VERSION = '0.7.22';
-export const APP_BUILD = 122;
+export const APP_VERSION = '0.7.23';
+export const APP_BUILD = 123;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.23', build: 123, date: '2027-01-02',
+    changes: [
+      'O APK Free reserva até 10 fotos de cada vez em servidores compatíveis e confirma apenas as fotos salvas, liberando o restante.',
+      'A fila Android registra o avanço do bloco para retomar confirmações interrompidas sem repetir cópias.',
+      'O diagnóstico dos APKs detalha o tempo acumulado por tipo de chamada.'
+    ]
+  },
   {
     version: '0.7.22', build: 122, date: '2027-01-02',
     changes: [

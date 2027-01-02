@@ -159,16 +159,18 @@ async function handleStatus(userId, env, demo, op) {
   if (!row) return json({ error: 'user-not-found' }, 404);
   const pro = row.edition === 'pro';
   const limit = row.bonus_photos;
-  return json({ rewardWarningAt: REWARD_WARNING_AT, rewardUnit: demo ? null : unit(env),
+  return json({ ...(demo?.block ? {blockSize:10} : {}), rewardWarningAt: REWARD_WARNING_AT, rewardUnit: demo ? null : unit(env),
     creditedDate: receipt?.quota_date || null, accountId: userId, edition: row.edition, quotaDate: date, unlimited: pro,
     dailyLimit: pro ? null : limit, baseDailyLimit: 0, bonusPhotos: row.bonus_photos,
     rewardCount: row.reward_count, legacyUsed: row.legacy_used, usedPhotos: row.used_photos, reservedPhotos: row.reserved,
     remainingPhotos: pro ? null : Math.max(0, limit - (row.used_photos - row.legacy_used) - row.reserved) });
 }
 
-async function handleConsume(userId, request, env, action) {
+async function handleConsume(userId, request, env, action, demo) {
   const body = await request.json().catch(() => null);
   const operationId = body?.operationId ?? request.headers.get('x-request-id');
+  if (demo?.block && action !== 'consume' && (body?.photoCount !== undefined || action === 'cancel'))
+    return demo.block(env.DB,userId,saoPauloDate(),action,{...body,operationId},ensureDailyQuota);
   const count = action === 'consume' ? body?.photoCount : 1;
   if (typeof operationId !== 'string' || !/^[A-Za-z0-9_-]{12,100}$/.test(operationId) ||
       !Number.isSafeInteger(count) || count < 1 || count > 10000) {
@@ -259,7 +261,7 @@ async function route(request, env, demo) {
   if (demo && url.pathname === '/api/demo/reward' && request.method === 'POST')
     return demo(request, env, userId, saoPauloDate());
   const usage = url.pathname.match(/^\/api\/(consume|reserve|commit|cancel)$/);
-  if (usage && request.method === 'POST') return handleConsume(userId, request, env, usage[1]);
+  if (usage && request.method === 'POST') return handleConsume(userId, request, env, usage[1], demo);
   return json({ error: 'not-found' }, 404);
 }
 

@@ -20,13 +20,17 @@ final class CopyIO implements CopyJob.Port {
     @Override public void persist(JSONObject data) throws Exception {if(service.lost())throw new IOException();store.save(data.put("elapsed",service.elapsed()));}
     @Override public void queueRelease(String op)throws Exception {
         if(!service.getPackageName().endsWith(".pro"))
-            new CopyReleases(service,job.getString("account")).enqueue(op);
+            new CopyReleases(service,job.getString("account")).enqueue(op,
+                job.has("block")?job.getJSONObject("block").optInt("granted",1):1);
     }
     @Override public void remove(int i){store.file(i).delete();}
     @Override public boolean cancelled(){return service.stopping;}
     @Override public void progress(int index,int total,String stage,String file){service.progress(index,total,stage,file);}
 
     private JSONObject api(String action,String op) throws Exception {
+        return api(action,op,0);
+    }
+    private JSONObject api(String action,String op,int count) throws Exception {
         // Uma cópia já gravada precisa do recibo mesmo se o restante for cancelado.
         return service.retry.call(action.equals("commit") || action.equals("cancel"), () -> {
             if(service.lost())throw new InterruptedException();
@@ -43,7 +47,9 @@ final class CopyIO implements CopyJob.Port {
                     c.setRequestProperty("Content-Type","application/json");
                     c.setDoOutput(true);
                     try(OutputStream out=c.getOutputStream()){
-                        out.write(new JSONObject().put("operationId",op).toString().getBytes(StandardCharsets.UTF_8));
+                        JSONObject body=new JSONObject().put("operationId",op);
+                        if(count>0)body.put("photoCount",count);
+                        out.write(body.toString().getBytes(StandardCharsets.UTF_8));
                     }
                 }
                 int code=c.getResponseCode();
@@ -77,7 +83,11 @@ final class CopyIO implements CopyJob.Port {
                 JSONObject calls=network.optJSONObject("calls");
                 if(calls==null){calls=new JSONObject();network.put("calls",calls);}
                 calls.put(action,calls.optInt(action)+1);
-                network.put("requestMs",network.optLong("requestMs")+android.os.SystemClock.elapsedRealtime()-started);
+                long ms=android.os.SystemClock.elapsedRealtime()-started;
+                JSONObject times=network.optJSONObject("byTypeMs");
+                if(times==null){times=new JSONObject();network.put("byTypeMs",times);}
+                times.put(action,times.optLong(action)+ms);
+                network.put("requestMs",network.optLong("requestMs")+ms);
             }
         });
     }
@@ -92,8 +102,21 @@ final class CopyIO implements CopyJob.Port {
             try{settle(op,false);}catch(NoReservation again){return;}
         }
     }
+    private boolean blocks;
+    @Override public boolean supportsBlocks(){return blocks;}
+    @Override public int reserveBlock(String id,int count)throws Exception {
+        JSONObject r=api("reserve",id,count);
+        if(!r.optBoolean("ok")||!(r.opt("reserved") instanceof Number))throw new CopyJob.Pause("Confira a reserva.");
+        return r.getInt("reserved");
+    }
+    @Override public void finishBlock(String id,int count)throws Exception {
+        if(count==0){settle(id,false);return;}
+        JSONObject r=api("commit",id,count);
+        if(!r.optBoolean("ok")||r.optInt("chargedPhotos")!=count)throw new CopyJob.Pause("Confira o saldo do lote.");
+    }
     boolean authorize() throws Exception {
         JSONObject s=api("status",null);
+        blocks=s.optInt("blockSize")==10 && !s.optBoolean("unlimited") && !service.getPackageName().endsWith(".pro");
         return CopyJob.authorizedPro(service.getPackageName().endsWith(".pro"),
             job.getString("account"),s);
     }
