@@ -100,6 +100,18 @@ public class CopyPlugin extends Plugin {
         }catch(Exception e){call.reject("Não foi possível consultar as liberações.");}
     }
 
+    // Antes de validar a conta, a interface recebe apenas a existência da fila.
+    @PluginMethod public void hasPending(PluginCall call){
+        try {
+            JSONObject j=CopyService.busy()?null:store().load();
+            boolean pending=j!=null && j.optString("state").matches("ready|running|interrupted")
+                    && !CopyService.busy();
+            JSObject reply=new JSObject();
+            reply.put("pending",pending);
+            call.resolve(reply);
+        }catch(Exception error){call.reject("Não foi possível consultar a fila local.");}
+    }
+
     @PluginMethod public void status(PluginCall call){
         try {
             JSObject reply=new JSObject();

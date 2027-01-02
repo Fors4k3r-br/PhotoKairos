@@ -52,7 +52,7 @@ function showBalance(node, result) {
   }
 }
 
-export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, copiesReady, onAccountRemoved }) {
+export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, copiesReady, recoveryIssue, onAccountRemoved }) {
   const el = id => document.getElementById(id);
   const login = el('accountLogin'), logout = el('accountLogout'), refresh = el('accountRefresh');
   const button = el('googleButton'), profile = el('accountProfile'), balance = el('accountBalance');
@@ -265,6 +265,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
       if(dirty && !document.hidden)void sync(true,true);
     } catch (error) {
       if (run !== generation) return;
+      recoveryIssue?.([401,404].includes(error.status)?'login':'unavailable');
       if ([401, 404].includes(error.status)) return leave(true);
       busy = false;
       render((silent===true && balance.textContent?'Saldo exibido pode estar desatualizado. ':'') +
@@ -315,6 +316,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
       if (run !== generation) return;
       session = saved;
       busy = false;
+      if (!session || !(session.expires > Date.now())) recoveryIssue?.('login');
       if (!session) return render();
       if (!(session.expires > Date.now())) return leave(true);
       schedule();
@@ -322,6 +324,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
     } catch {
       if (run !== generation) return;
       busy = false;
+      recoveryIssue?.('login');
       render('Não foi possível recuperar a sessão salva.');
     }
   }

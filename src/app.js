@@ -1,3 +1,4 @@
+import { recoveryDialog, monitorRecovery } from './js/platform/copyRecovery.js';
 import { copies, stageCopies, rowsForJob } from './js/platform/backgroundCopies.js';
 import { createMetrics } from './js/progressMetrics.js';
 import { explain as accountError } from './js/account/api.js';
@@ -239,6 +240,7 @@ onEvent(document, 'click', e => {
   if (msg) toast(msg, 'info');
 }, true);
 
+const recoveryNotice=isNativeAndroid?recoveryDialog(document):null;
 installMessageLayout(isAndroid || /iPhone|iPad|iPod/i.test(navigator.userAgent));
 let activeConfirmResolver = null;
 
@@ -730,7 +732,7 @@ function installBackNavigation() {
     if (typeof appPlugin?.addListener === 'function') {
       Promise.resolve(appPlugin.addListener('backButton', () => {
         const dialog = document.querySelector('dialog[open]');
-        if (dialog && (dialog.id==='policyViewer' || dialog.id==='confirmDialog' || processingPhotos())) {
+        if (dialog && (dialog.id==='copyRecoveryDialog' || dialog.id==='policyViewer' || dialog.id==='confirmDialog' || processingPhotos())) {
           dialog.close('cancel');
           return;
         }
@@ -4806,6 +4808,7 @@ async function nativeBatch({allow,existing,active=false,reopened=false}={}) {
     if(!active){
       if(exportCancelRequested && !existing){await copies.discard({id:job.id,account:access.account});job=null;return;}
       saveProgress.set(null,'Iniciando serviço Android…');
+      if(existing && reopened)recoveryMonitor?.starting();
       const started=await copies.start({...access,id:job.id,limit:allow||0});
       if(!started.visible)toast('Segundo plano ativo. Notificações desativadas. Acompanhe o lote no aplicativo.','warning');
       else announce=true;
@@ -4853,9 +4856,10 @@ async function nativeBatch({allow,existing,active=false,reopened=false}={}) {
 
 function showNativeResult(job,reopened){
   nativeMetrics(job,reopened);
+  const recovery=reopened?recoveryMonitor?.result(job):null;
   state.results={list:rowsForJob(job),mode:'copy',destination:job.destination,nativeId:job.id,
     nativeAccount:job.account,reopened,jobState:job.state,
-    history:{state:job.state,elapsedMs:job.elapsed||0,events:job.events||[]}};
+    history:{...(recovery?{recovery}:{}),state:job.state,elapsedMs:job.elapsed||0,events:job.events||[]}};
   state.retryIds=null;
   state.retryBaseResults=null;
   if(state.step!==4)goTo(4);
@@ -4892,7 +4896,7 @@ async function recoverNative() {
     if(!access)return;
     const {active,id,job,other}=await copies.status({account:access.account});
     if(!homeView || processingPhotos() || account.playing)return;
-    if(other){toast('Existe um lote de outra conta. Entre com a conta original.','warning');return;}
+    if(other){recoveryMonitor?.reset();toast('Existe um lote de outra conta. Entre com a conta original.','warning');return;}
     if(active)await nativeBatch({existing:{id},active:true,reopened:true});
     else if(job && ['ready','running','interrupted'].includes(job.state))
       await nativeBatch({existing:job,reopened:true});
@@ -5353,7 +5357,7 @@ async function resetSession() {
     try{await copies.discard({id:state.results.nativeId,account:state.results.nativeAccount});}
     catch(error){toast(error.message,'warning');return;}
   }
-  if(isNativeAndroid)resetMetrics();
+  if(isNativeAndroid){resetMetrics();recoveryMonitor?.reset();}
   if (!isNativeAndroid) {
     // Nos dois PWAs, o refresh real recria o contexto JS e retorna à aba Fotos.
     // O APK mantém o reset em memória e preserva seus fluxos nativos.
@@ -5514,12 +5518,17 @@ else showHome();
 installBackNavigation();
 window.__appReady = true;
 setTimeout(() => offerPendingOriginalRecovery(), 0);
+const recoveryMonitor=isNativeAndroid?monitorRecovery({
+  plugin:copies,win:window,view:recoveryNotice,
+  canShow:()=>homeView&&!state.items.length&&!state.results&&!processingPhotos()
+}):null;
 const account = mountAccount({
   android: isNativeAndroidApp(),
   confirmDialog, toast,
   free: isFreeEdition(),
   copyPlugin: isNativeAndroid && isFreeEdition() ? copies : null,
-  copiesReady: isNativeAndroid ? ()=>setTimeout(recoverNative,0) : null,
+  copiesReady: isNativeAndroid ? ()=>{recoveryMonitor.ready();setTimeout(recoverNative,0);} : null,
+  recoveryIssue: isNativeAndroid ? reason=>recoveryMonitor.issue(reason) : null,
   onAccountRemoved: isNativeAndroid ? async account=>{
     const {job}=await copies.status({account});
     if(job)await copies.discard({id:job.id,account});

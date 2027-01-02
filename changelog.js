@@ -1,7 +1,14 @@
-export const APP_VERSION = '0.7.24';
-export const APP_BUILD = 124;
+export const APP_VERSION = '0.7.25';
+export const APP_BUILD = 125;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.25', build: 125, date: '2027-01-02',
+    changes: [
+      'Os APKs Free e Pro avisam sobre um lote interrompido mesmo ao abrir sem internet. A retomada aguarda a validação da conta original.',
+      'O diagnóstico registra a detecção local e o tempo desde a abertura até a retomada da fila.'
+    ]
+  },
   {
     version: '0.7.24', build: 124, date: '2027-01-02',
     changes: [
