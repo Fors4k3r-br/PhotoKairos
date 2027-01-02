@@ -6,12 +6,13 @@ export function adsNeeded(count, available, bonus) {
 export const expiryMessage = 'Os créditos não utilizados expiram à meia-noite (horário de Brasília) e não são cumulativos de um dia para o outro.';
 
 export async function rewardSequence({ begin,  count = 0, pending = false, bonus, status, valid, ask, watch, claim, notify }) {
-  let completed = 0;
+  let completed = 0, confirmed=null;
   const photos = count === 1 ? '1 foto' : count + ' fotos';
   const target = photos + (pending ? (count === 1 ? ' pendente' : ' pendentes') : ' no lote');
   const credits = n => n === 1 ? '1 crédito' : n + ' créditos';
   while (valid()) {
-    const current = await status();
+    const current = confirmed ?? await status();
+    confirmed=null;
     if (!valid() || current.unlimited) return false;
     const balance = current.remainingPhotos;
     const left = adsNeeded(count, balance, bonus);
@@ -49,15 +50,17 @@ export async function rewardSequence({ begin,  count = 0, pending = false, bonus
         'Anúncio indisponível. Verifique a conexão e tente novamente.', 'warn');
       return false;
     }
-    const receipt = await claim(id, current.quotaDate);
+    const receipt = await claim(id, current.quotaDate, current);
     if (receipt?.creditedDate && receipt.creditedDate !== receipt.quotaDate) {
       notify('O vídeo foi creditado no dia anterior e os créditos já expiraram.', 'warn');
       return false;
     }
     if (!valid()) return false;
+    if(Number.isSafeInteger(receipt?.remainingPhotos) && Number.isSafeInteger(receipt?.rewardCount)
+      && receipt.quotaDate && receipt.unlimited===false)confirmed=receipt;
     completed++;
     if (!count) {
-      await status();
+      if(!confirmed)await status();
       if (valid()) notify(credits(bonus) + (begin ? ' confirmados pelo servidor.' : ' adicionados ao saldo de teste.'), 'success', 2600);
       return false;
     }

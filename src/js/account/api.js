@@ -1,7 +1,16 @@
 import { demo } from './environment.js';
+import {measure,reused} from './metrics.js';
+let cache=new WeakMap();
+export function invalidateStatus(session){
+  if(session)cache.delete(session);
+  else cache=new WeakMap();
+}
+const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+export const quotaDay=()=>day.format(Date.now());
 const API = demo ? 'https://photokairos-demo.appsbyfors4k3r.workers.dev' : 'https://photokairos-api.appsbyfors4k3r.workers.dev';
 
 const messages={
+  pending:'Ainda confirmando sua recompensa. Atualize em instantes.',
   OFFLINE:'Sem internet. Reconecte-se para consultar a conta e o saldo.',
   NETWORK_ERROR:'Não foi possível acessar o servidor. Verifique a conexão e tente novamente.',
   TIMEOUT:'O servidor demorou para responder. Tente novamente em alguns instantes.',
@@ -20,6 +29,7 @@ export function explain(error,fallback) { return messages[error?.code] || fallba
 
 async function request(path, options) {
   if (globalThis.navigator?.onLine===false) throw failure('OFFLINE');
+  const finish=measure(path);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   const stop=()=>controller.abort();
@@ -48,11 +58,13 @@ async function request(path, options) {
     throw failure(globalThis.navigator?.onLine===false?'OFFLINE':'NETWORK_ERROR');
   } finally {
     globalThis.removeEventListener?.('offline',stop);
+    finish();
     clearTimeout(timer);
   }
 }
 
 export async function exchange(idToken) {
+  invalidateStatus();
   if (!idToken || typeof idToken !== 'string') throw new Error('Credencial ausente');
   const { sessionToken, expiresIn, user } = await request('/api/auth/google', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -64,7 +76,29 @@ export async function exchange(idToken) {
     email: user.email, name: user.name || '' };
 }
 
-export async function getStatus(session,operationId) {
+export async function getStatus(session,options={}) {
+  if (!session?.token || !(session.expires>Date.now())) throw failure('API_ERROR',401);
+  const operationId=typeof options==='string'?options:options.operationId;
+  if(operationId){
+    invalidateStatus(session);
+    return readStatus(session,operationId);
+  }
+  const now=Date.now(), today=quotaDay();
+  const old=cache.get(session);
+  if(!options.fresh && globalThis.navigator?.onLine!==false && old?.day===today && old.token===session.token){
+    if(old.inflight){reused('shared');return old.inflight;}
+    if(old.until>now && now>=old.at){reused('cacheHits');return old.value;}
+  }
+  const entry={day:today,token:session.token,at:now};
+  cache.set(session,entry);
+  entry.inflight=readStatus(session).then(data=>{
+    entry.value=data;
+    entry.until=now+(data.unlimited?30000:15000);
+    return data;
+  }).finally(()=>{entry.inflight=null;});
+  return entry.inflight;
+}
+async function readStatus(session,operationId) {
   if (!session?.token || !(session.expires > Date.now())) throw Object.assign(new Error('Sessão expirada'), { status: 401 });
   const data = await request('/api/status' + (operationId ? '?operationId='+encodeURIComponent(operationId) : ''), { headers: { Authorization: 'Bearer ' + session.token } });
   if (!['free', 'pro'].includes(data.edition) || data.unlimited !== (data.edition === 'pro') ||
@@ -75,6 +109,11 @@ export async function getStatus(session,operationId) {
 }
 
 export async function usage(session, action, operationId) {
+  invalidateStatus(session);
+  try {return await sendUsage(session, action, operationId);}
+  finally {invalidateStatus(session);}
+}
+async function sendUsage(session, action, operationId) {
   if (!['reserve','commit','cancel'].includes(action)) throw new Error('Operação inválida');
   const response = await request('/api/' + action, {
     method: 'POST', headers: { Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' },
@@ -88,6 +127,11 @@ export async function usage(session, action, operationId) {
 }
 
 export async function claimDemo(session, operationId, quotaDate) {
+  invalidateStatus(session);
+  try {return await sendDemoClaim(session, operationId, quotaDate);}
+  finally {invalidateStatus(session);}
+}
+async function sendDemoClaim(session, operationId, quotaDate) {
   if (!demo) throw new Error('Demonstração desativada');
   const send = () => request('/api/demo/reward', {
     method: 'POST', headers: { Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' },
@@ -99,6 +143,7 @@ export async function claimDemo(session, operationId, quotaDate) {
   });
   if (receipt.demo !== true || receipt.operationId !== operationId || receipt.bonus !== 10)
     throw new Error('Recibo de demonstração inválido');
+  return receipt;
 }
 
 export async function rewardIntent(session) {
@@ -110,10 +155,15 @@ export async function rewardIntent(session) {
 }
 
 export async function confirmReward(session,id,valid,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))) {
-  for (const delay of [0,1000,1500,2500,4000,6000,8000]) {
+  for (const delay of [0,1000,2000,3000,4000,6000]) {
     if (delay) await wait(delay);
     if (!valid()) throw new Error('Sessão encerrada');
-    const status=await getStatus(session,id);
+    let status;
+    try {status=await getStatus(session,{operationId:id,fresh:true});}
+    catch(error){
+      if(['NETWORK_ERROR','TIMEOUT','UNAVAILABLE'].includes(error.code))continue;
+      throw error;
+    }
     // Um bônus de outra sessão ou a renovação da cota não confirmam este vídeo.
     if (status.creditedDate) return status;
   }
@@ -121,6 +171,11 @@ export async function confirmReward(session,id,valid,wait=ms=>new Promise(resolv
 }
 
 export async function deleteAccount(session,idToken) {
+  invalidateStatus(session);
+  try {return await sendDeletion(session,idToken);}
+  finally {invalidateStatus(session);}
+}
+async function sendDeletion(session,idToken) {
   const result=await request('/api/account/delete',{
     method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},
     body:JSON.stringify({confirm:'DELETE',idToken})

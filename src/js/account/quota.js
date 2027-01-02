@@ -23,15 +23,15 @@ async function settle(session, accountId, action, id) {
   if (localStorage.getItem(key) === action + ':' + id) localStorage.removeItem(key);
 }
 
-export async function syncQuota(session) {
-  const status = await getStatus(session);
+export async function syncQuota(session,options={}) {
+  const status = await getStatus(session,options);
   if (!status.accountId) throw Object.assign(new Error('Atualize a API do PhotoKairos antes de exportar.'), { code: 'UPDATE_API' });
   const pending = localStorage.getItem(keyFor(status.accountId));
   if (!pending) return status;
   const [action, id] = pending.split(':');
   if (!['commit','cancel'].includes(action) || !/^[a-f0-9-]{36}$/.test(id)) throw new Error('Evento inválido');
   await settle(session, status.accountId, action, id);
-  return getStatus(session);
+  return getStatus(session,{fresh:true});
 }
 
 export function exportQuota(session, status, stillConnected) {

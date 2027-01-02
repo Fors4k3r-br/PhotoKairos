@@ -1,4 +1,7 @@
 import {reconcileCopies,reservationCounts} from './copyReleases.js';
+import {releaseMetrics} from './metrics.js';
+import {releaseWatch,pendingText} from './releaseWatch.js';
+import {invalidateStatus} from './api.js';
 import {installResume} from './resume.js';
 import {runDeletion,deletionError} from './deletion.js';
 import {explain} from './api.js';
@@ -61,19 +64,41 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
   const remove=el('accountDelete');
   let deleting=false, lastAttempt=0, accountId=null;
   const enabled = android && free;
-  let releaseTimer, watching=false;
-  function watchReleases(){
-    clearTimeout(releaseTimer);
-    if(!watching || !session || document.hidden || navigator.onLine===false)return;
-    releaseTimer=setTimeout(async()=>{
-      if(!watching || !session || document.hidden)return;
-      await sync(true);
-      if(watching)watchReleases();
-    },5000);
-  }
-  if(enabled && copyPlugin)document.addEventListener('visibilitychange',()=>{
-    if(watching && !document.hidden)void sync(true).finally(watchReleases);
+  const releases=releaseWatch({
+    available:()=>!!session && !document.hidden && navigator.onLine!==false,
+    poll:()=>sync(true,true), notify:note=>render(note)
   });
+  let dirty=false;
+  if(enabled && copyPlugin){
+    const focus=()=>{
+      if(document.hidden)return;
+      releases.focus();
+      if(dirty && !busy)void sync(true,true);
+    };
+    window.addEventListener('focus',focus);
+    document.addEventListener('visibilitychange',focus);
+    copyPlugin.addListener?.('creditsReleased',event=>{
+      releaseMetrics(event);
+      invalidateStatus(session);
+      dirty=true;
+      focus();
+    })?.catch?.(()=>{});
+  }
+  function receiptKey(){return accountStore+'.pendingReward.'+accountId;}
+  function rememberReward(id){
+    try{
+      if(!id)localStorage.removeItem(receiptKey());
+      else localStorage.setItem(receiptKey(),JSON.stringify({id,at:Date.now()}));
+    }catch{}
+  }
+  function pendingReward(){
+    if(!enabled || demo || !accountId)return;
+    try{
+      const row=JSON.parse(localStorage.getItem(receiptKey()));
+      if(row && Date.now()-row.at<7200000 && /^[a-f0-9-]{36}$/.test(row.id))return row.id;
+      if(row)rememberReward(null);
+    }catch{}
+  }
   function observeStatus(result) {
     accountId=result.accountId;
     copiesReady?.();
@@ -100,8 +125,15 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
         ask: options => confirmDialog({ ...options, reward: true }),
         watch: showFreeRewardedAd, notify: toast,
         begin: demo ? null : () => rewardIntent(current),
-        claim: async (id, date) => {
-          if (demo) return claimDemo(current,id,date);
+        claim: async (id, date, previous) => {
+          if (demo){
+            const receipt=await claimDemo(current,id,date);
+            if(!Number.isSafeInteger(receipt.remainingPhotos) || !Number.isSafeInteger(receipt.rewardCount))return;
+            const updated={...previous,...receipt};
+            if(valid()){observeStatus(updated);showBalance(balance,updated);}
+            return updated;
+          }
+          rememberReward(id);
           render('Confirmando sua recompensa…');
           const notice=document.createElement('div');
           notice.className='reward-confirming';
@@ -111,6 +143,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
           try {
             const receipt=await confirmReward(current,id,valid);
             if (valid()) {
+              rememberReward(null);
               observeStatus(receipt);
               showBalance(balance,receipt);
             }
@@ -118,7 +151,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
           } finally { notice.remove(); }
         },
         status: async () => {
-          const result = await syncQuota(current);
+          const result = await syncQuota(current,{fresh:true});
           if (valid()) {
             observeStatus(result);
             lastSync = Date.now();
@@ -146,7 +179,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
     logout.disabled = privacy.disabled = playing || deleting;
     privacy.hidden = !enabled || !hasRequiredPrivacyOptions();
     profile.textContent = session ? [session.name, session.email].filter(Boolean).join(' · ') : 'Entre para consultar sua licença e seus créditos em outros dispositivos.';
-    message.textContent = [note, transient && session ? 'Sessão temporária. Ao fechar ou recarregar, entre novamente.' : ''].filter(Boolean).join(' ');
+    message.textContent = [releases.exhausted ? pendingText : note, transient && session ? 'Sessão temporária. Ao fechar ou recarregar, entre novamente.' : ''].filter(Boolean).join(' ');
     login.hidden = !!session;
     login.disabled = refresh.disabled = busy || playing || deleting;
     logout.hidden = refresh.hidden = !session;
@@ -169,8 +202,8 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
   async function leave(expired = false) {
     const run = ++generation;
     clearTimeout(timer);
-    clearTimeout(releaseTimer);
-    watching=false;
+    releases.reset();dirty=false;
+    invalidateStatus(session);
     session = null;
     accountId=null;
     transient = false;
@@ -196,8 +229,9 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
     render(note);
   }
 
-  async function sync(silent=false) {
+  async function sync(silent=false,fresh=false) {
     if (!session || playing || deleting) return;
+    if (busy && fresh)dirty=true;
     if (busy) return 'retry';
     const run = generation;
     busy = true;
@@ -210,14 +244,17 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
     }
     try {
       const current=session;
-      let result = await (android && free ? syncQuota(session) : getStatus(session));
+      const operationId=pendingReward();
+      const options={fresh:fresh || !android || dirty || releases.pending,operationId};
+      dirty=false;
+      let result = await (android && free ? syncQuota(session,options) : getStatus(session,options));
+      if(run===generation && operationId && result.creditedDate)rememberReward(null);
       if(enabled && copyPlugin && run===generation){
         const valid=()=>run===generation && session===current && current.expires>Date.now();
         result=await reconcileCopies(result,current,copyPlugin,valid);
         if(run!==generation)return;
         if(!valid()){busy=false;return leave(true);}
-        watching=!!result.pendingReleases;
-        watchReleases();
+        releases.track(!!result.pendingReleases);
       }
       if (run !== generation) return;
       lastSync = Date.now();
@@ -225,6 +262,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
       showBalance(balance, result);
       busy = false;
       render();
+      if(dirty && !document.hidden)void sync(true,true);
     } catch (error) {
       if (run !== generation) return;
       if ([401, 404].includes(error.status)) return leave(true);
@@ -263,6 +301,8 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
   }
 
   async function restore() {
+    invalidateStatus(session);
+    releases.reset();dirty=false;
     const run = ++generation;
     clearTimeout(timer);
     session = null;
@@ -330,6 +370,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
         status:note=>{ if(valid()) render(note); }});
       if(!deleted) return cancelled();
       if(session!==current || run!==generation) return;
+      if(enabled && accountId)rememberReward(null);
       if(enabled && copyPlugin && accountId){
         try {await copyPlugin.releases({account:accountId,deleted:true});} catch {}
       }
@@ -355,26 +396,29 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
     }
   };
   logout.onclick = () => leave();
-  refresh.onclick = ()=>sync();
+  refresh.onclick = ()=>{releases.reset();return sync(false,true);};
   if (channel) channel.onmessage = restore;
-  installResume({win:window,doc:document,refresh:()=>sync(true),
+  installResume({win:window,doc:document,refresh:()=>{
+    if(releases.pending){releases.reconnect();return;}
+    return sync(true,true);
+  },
     android,available:()=>!!session && !deleting && !playing,lastAttempt:()=>lastAttempt});
   function resume() {
-    if (session && !document.hidden && (Date.now() >= session.expires || Date.now() - lastSync > 60000)) sync();
+    if (session && !releases.pending && !document.hidden && (Date.now() >= session.expires || Date.now() - lastSync > 60000)) sync();
   }
   if(android) document.addEventListener('visibilitychange',resume);
   new MutationObserver(() => {
-    if (!el('homeSection').hidden && session && (android || Date.now()-lastAttempt>=10000)) sync(true);
+    if (!el('homeSection').hidden && session && !releases.pending && (android || Date.now()-lastAttempt>=10000)) sync(true);
   }).observe(el('homeSection'), { attributes: true, attributeFilter: ['hidden'] });
   const ready = restore();
   return {
     sync, earn,
     afterCopies(cancelled){
       if(cancelled && enabled && copyPlugin){
-        watching=true;
-        watchReleases();
+        releases.track(true);
       }
-      return sync();
+      invalidateStatus(session);
+      return sync(false,true);
     },
     async copyAccess(){
       await ready;
@@ -384,11 +428,11 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
     get showsVideo() { return enabled && !!session && eligible; },
     get canEarn() { return enabled && !!session && eligible; },
     get playing() { return playing; },
-    async preview() {
+    async preview(fresh=false) {
       await ready;
       const current = session;
       if (!current) return null;
-      const result = await getStatus(current);
+      const result = await getStatus(current,{fresh:fresh || !android || releases.pending});
       if (current === session) observeStatus(result);
       return current === session ? result : null;
     },
@@ -399,7 +443,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
       const current = session;
       let status;
       try {
-        status = await getStatus(current);
+        status = await getStatus(current,{fresh:true});
       } catch (error) {
         if (error.status === 401 && run === generation && session === current) {
           await leave(true);
@@ -421,7 +465,7 @@ export function mountAccount({ android, free, confirmDialog, toast, copyPlugin, 
       const run = generation;
       const current = session;
       try {
-        const status = await syncQuota(current);
+        const status = await syncQuota(current,{fresh:true});
         if (run !== generation) throw new Error();
         observeStatus(status);
         return exportQuota(current, status, () => run === generation && session === current);

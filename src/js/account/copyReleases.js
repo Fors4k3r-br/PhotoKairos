@@ -8,7 +8,7 @@ export function reservationCounts(status) {
   return { processing: total - releasing, releasing };
 }
 
-export async function reconcileCopies(status, session, plugin, valid, send=usage, read=getStatus) {
+export async function reconcileCopies(status, session, plugin, valid, send=usage, read=s=>getStatus(s,{fresh:true})) {
   const account=status.accountId;
   if(!account || !valid())return status;
   const list=await plugin.releases({account});

@@ -181,9 +181,22 @@ public final class CopyService extends Service {
                         main.post(this::refresh);
                         io.release(op);
                         releases.remove(op);
+                        JSObject event=new JSObject();
+                        event.put("id",id);
+                        event.put("network",new JSObject(j.getJSONObject("network").toString()));
+                        main.post(()->CopyPlugin.creditsReleased(event));
                     }
                 }catch(Exception deferred){
                     message="Liberação pendente. Reconecte-se com a mesma conta.";
+                }finally{
+                    // O usuário pode ter descartado o resultado enquanto a liberação ocorria.
+                    if(releasing)try{
+                        synchronized(CopyStore.class){
+                            JSONObject savedJob=io.store.load();
+                            if(savedJob!=null && id.equals(savedJob.optString("id")))
+                                io.store.save(savedJob.put("network",j.optJSONObject("network")));
+                        }
+                    }catch(Exception ignored){}
                 }
             }
         }catch(Exception e){

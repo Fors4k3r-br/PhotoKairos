@@ -20,9 +20,17 @@ async function reward(request, env, userId, today) {
       WHERE user_id=? AND quota_date=? AND EXISTS (SELECT 1 FROM reward_events
       WHERE transaction_id=? AND source='demo_pending' AND user_id=? AND quota_date=?)`,userId,today,id,userId,today),
     sql("UPDATE reward_events SET source='demo' WHERE transaction_id=? AND source='demo_pending'",id),
-    sql("SELECT bonus_photos FROM reward_events WHERE transaction_id=? AND user_id=? AND quota_date=? AND source='demo'",id,userId,today)
+    sql(`SELECT q.bonus_photos AS bonusPhotos,q.reward_count AS rewardCount,q.used_photos AS usedPhotos,
+      q.legacy_used AS legacyUsed,COALESCE((SELECT SUM(photo_count) FROM usage_events
+        WHERE user_id=q.user_id AND quota_date=q.quota_date AND status='pending'
+        AND created_at>datetime('now','-15 minutes')),0) AS reservedPhotos
+      FROM daily_quotas q JOIN reward_events e ON e.user_id=q.user_id AND e.quota_date=q.quota_date
+      WHERE e.transaction_id=? AND q.user_id=? AND q.quota_date=? AND e.source='demo'`,id,userId,today)
   ]);
-  return results[3].results.length ? Response.json({demo:true,operationId:data.operationId,bonus:10})
+  const row=results[3].results[0];
+  return row ? Response.json({demo:true,operationId:data.operationId,bonus:10,...row,
+    quotaDate:today,creditedDate:today,unlimited:false,dailyLimit:row.bonusPhotos,baseDailyLimit:0,
+    remainingPhotos:Math.max(0,row.bonusPhotos-row.usedPhotos+row.legacyUsed-row.reservedPhotos)})
     : Response.json({error:'demo-forbidden'}, {status:403});
 }
 const worker = createWorker(reward);

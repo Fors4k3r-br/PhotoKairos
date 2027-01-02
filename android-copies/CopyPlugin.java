@@ -14,6 +14,13 @@ import java.util.UUID;
     @Permission(alias="notifications", strings={Manifest.permission.POST_NOTIFICATIONS})
 })
 public class CopyPlugin extends Plugin {
+    private static volatile java.lang.ref.WeakReference<CopyPlugin> listener=new java.lang.ref.WeakReference<>(null);
+    @Override public void load(){listener=new java.lang.ref.WeakReference<>(this);}
+    static void creditsReleased(JSObject event){
+        CopyPlugin plugin=listener.get();
+        if(plugin!=null)plugin.notifyListeners("creditsReleased",event);
+    }
+
     private final Handler main=new Handler(Looper.getMainLooper());
     private String preparing;
     private CopyStore store(){return new CopyStore(getContext());}

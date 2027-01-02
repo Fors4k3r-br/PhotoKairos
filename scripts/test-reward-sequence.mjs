@@ -74,7 +74,7 @@ try {
   assert.equal((await confirmReward(session,'test',()=>true,async()=>{})).creditedDate,'today');
   assert.equal(polls,3);
   await assert.rejects(confirmReward(session,'test',()=>true,async()=>{}),{code:'pending'});
-  assert.equal(polls,10);
+  assert.equal(polls,9);
 } finally {globalThis.fetch=oldFetch;}
 const shortage=await simulate(31,0,[false],{status:async()=>({rewardCount:9,rewardWarningAt:10,remainingPhotos:0})});
 assert.match(shortage.prompts[0].text,/4 anúncios/);

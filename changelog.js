@@ -1,7 +1,16 @@
-export const APP_VERSION = '0.7.21';
-export const APP_BUILD = 121;
+export const APP_VERSION = '0.7.22';
+export const APP_BUILD = 122;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.22', build: 122, date: '2027-01-02',
+    changes: [
+      'Os APKs reutilizam consultas recentes de saldo no painel e na revisão. A autorização de cada exportação continua online.',
+      'O Free atualiza o saldo por evento e espaça as consultas de liberações pendentes.',
+      'O fluxo de anúncios reutiliza o saldo confirmado e limita as tentativas de confirmação. A demonstração devolve o saldo no recibo.',
+      'O diagnóstico Android registra contagens e duração das chamadas de cota e recompensa, incluindo a fila nativa.'
+    ]
+  },
   {
     version: '0.7.21', build: 121, date: '2027-01-01',
     changes: [

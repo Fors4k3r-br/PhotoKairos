@@ -23,7 +23,7 @@ function encode(bytes) {
 
 // A data já foi validada pelo mesmo motor usado na gravação normal. O serviço
 // só aceita os bytes que correspondem à impressão calculada nesta etapa.
-export async function stageCopies({pairs,account,tree,destination,allow,previous,prepare,report,cancelled,plugin=copies}) {
+export async function stageCopies({pairs,clientMetrics,account,tree,destination,allow,previous,prepare,report,cancelled,plugin=copies}) {
   const {id}=await plugin.prepare();
   const rows=[];
   let sealed=false;
@@ -48,7 +48,7 @@ export async function stageCopies({pairs,account,tree,destination,allow,previous
       }
     }
     if(cancelled())return null;
-    const job={account,tree,destination,previous,rows,allow};
+    const job={clientMetrics,account,tree,destination,previous,rows,allow};
     await plugin.seal({id,job});
     sealed=true;
     return {...job,id,state:'ready'};

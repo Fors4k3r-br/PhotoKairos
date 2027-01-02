@@ -31,6 +31,7 @@ final class CopyIO implements CopyJob.Port {
         return service.retry.call(action.equals("commit") || action.equals("cancel"), () -> {
             if(service.lost())throw new InterruptedException();
             HttpURLConnection c=(HttpURLConnection)new URL("API_BASE/api/"+action).openConnection();
+            long started=android.os.SystemClock.elapsedRealtime();
             try {
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(20000);
@@ -68,7 +69,16 @@ final class CopyIO implements CopyJob.Port {
                     try{return new JSONObject(body);}
                     catch(JSONException incomplete){throw new IOException(incomplete);}
                 }
-            }finally{c.disconnect();}
+            }finally{
+                c.disconnect();
+                // Contar cada tentativa, inclusive falhas. Não persistir parâmetros.
+                JSONObject network=job.optJSONObject("network");
+                if(network==null){network=new JSONObject();job.put("network",network);}
+                JSONObject calls=network.optJSONObject("calls");
+                if(calls==null){calls=new JSONObject();network.put("calls",calls);}
+                calls.put(action,calls.optInt(action)+1);
+                network.put("requestMs",network.optLong("requestMs")+android.os.SystemClock.elapsedRealtime()-started);
+            }
         });
     }
     static final class NoReservation extends CopyJob.Pause {

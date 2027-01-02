@@ -24,8 +24,8 @@ try {
   const session = await exchange('fake');
   assert.equal(session.email, 'test@example.invalid');
   assert.equal((await getStatus(session)).remainingPhotos, 0);
-  assert.equal((await getStatus(session)).unlimited, true);
-  await assert.rejects(getStatus(session), {status: 401});
+  assert.equal((await getStatus(session,{fresh:true})).unlimited, true);
+  await assert.rejects(getStatus(session,{fresh:true}), {status: 401});
   await assert.rejects(getStatus({...session, expires: 1}), {status: 401});
   assert.equal(calls, 4);
 } finally { globalThis.fetch = original; }

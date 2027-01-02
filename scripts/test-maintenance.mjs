@@ -1,8 +1,9 @@
+const getStatus=session=>readStatus(session,{fresh:true}); // O teste muda a licença diretamente no banco.
 import assert from 'node:assert/strict';
 import { timingSafeEqual,randomBytes } from 'node:crypto';
 import { APP_VERSION, APP_BUILD } from '../changelog.js';
 import { cleanup } from '../worker/src/maintenance.js';
-import { getStatus,exchange } from '../src/js/account/api.js';
+import { getStatus as readStatus,exchange } from '../src/js/account/api.js';
 
 export async function testMaintenance({fixture,db,env,call,worker,session,sandbox,demoEnv,login,token}){
   const key=randomBytes(32).toString('hex');

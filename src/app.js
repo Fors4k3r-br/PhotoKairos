@@ -8,6 +8,7 @@ import { outcome, classifyResults, outcomeLabel, resultDiagnostic, retryLabel, q
 import { mountAccount } from './js/account/panel.js';
 import { APP_VERSION } from '../changelog.js';
 import { expiryMessage } from './js/account/rewardSequence.js';
+import {snapshot as networkReport,nativeMetrics,resetMetrics} from './js/account/metrics.js';
 import { isFreeEdition, isAppEditionConfigured, isNativeAndroidApp } from './js/platform/admobFree.js';
 import {
   canPickDestinationFolder,
@@ -1035,6 +1036,7 @@ function buildPhotoKairosDiagnosticPayload(records, attachments = [], attachment
   return {
     app: 'PhotoKairos',
     diagnosticSchemaVersion: 1,
+    ...(isNativeAndroid ? {accountNetwork:networkReport()} : {}),
     ...(state.results?.history ? {backgroundCopies:state.results.history}:{}),
     exportResults: resultDiagnostic(state.results?.list || state.retryBaseResults || []),
     diagnosticSummary: summarizeDiagnostics(records),
@@ -4757,7 +4759,7 @@ async function prepareNativeCopies(allow) {
   const preserveLastModified=getPreserveLastModified();
   await setKeepScreenOn(true);
   try {
-    return await stageCopies({pairs,account:access.account,allow,tree:destinationHandle.uri,
+    return await stageCopies({pairs,clientMetrics:networkReport(false),account:access.account,allow,tree:destinationHandle.uri,
       destination:destinationHandle.name,previous:state.retryBaseResults||[],
       cancelled:()=>exportCancelRequested,
       report:(i,p)=>saveProgress.set(i/pairs.length,'Preparando lote · mantenha o aplicativo aberto',i+1,pairs.length,p.output.name),
@@ -4842,6 +4844,7 @@ async function nativeBatch({allow,existing,active=false,reopened=false}={}) {
 }
 
 function showNativeResult(job,reopened){
+  nativeMetrics(job,reopened);
   state.results={list:rowsForJob(job),mode:'copy',destination:job.destination,nativeId:job.id,
     nativeAccount:job.account,reopened,jobState:job.state,
     history:{state:job.state,elapsedMs:job.elapsed||0,events:job.events||[]}};
@@ -4863,7 +4866,7 @@ async function resumeNative() {
     if(!job||job.id!==state.results?.nativeId)throw new Error('Confira a conta do lote.');
     let allow=0;
     if(job.state==='pending'){
-      const status=await account.preview();
+      const status=await account.preview(true);
       const remaining=status?.unlimited ? Infinity : status?.remainingPhotos;
       if(!remaining)throw new Error('Adicione créditos antes de retomar.');
       allow=Math.min(remaining,job.rows.length);
@@ -5042,7 +5045,7 @@ async function runExport() {
   state.retryIds = null;
   saveProgress.hide();
   renderResult();
-  if (quota) void account.sync();
+  if (quota) void account.sync(false,true);
   updateChrome();
   const resultCard = $('#resultCard');
   if (resultCard) {
@@ -5342,6 +5345,7 @@ async function resetSession() {
     try{await copies.discard({id:state.results.nativeId,account:state.results.nativeAccount});}
     catch(error){toast(error.message,'warning');return;}
   }
+  if(isNativeAndroid)resetMetrics();
   if (!isNativeAndroid) {
     // Nos dois PWAs, o refresh real recria o contexto JS e retorna à aba Fotos.
     // O APK mantém o reset em memória e preserva seus fluxos nativos.

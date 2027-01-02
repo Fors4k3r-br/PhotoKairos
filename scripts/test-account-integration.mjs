@@ -1,3 +1,4 @@
+const getStatus=session=>readStatus(session,{fresh:true}); // As verificações consultam o Worker após mutações externas.
 import { testSSV } from './test-ssv.mjs';
 // Teste local isolado (Node 22.13+). Sem acesso ao Google ou ao D1 remoto.
 import assert from 'node:assert/strict';
@@ -16,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, sign, randomBytes } from 'node:crypto';
 import worker from '../worker/src/index.js';
 import { exportQuota, syncQuota } from '../src/js/account/quota.js';
-import { exchange, getStatus, usage } from '../src/js/account/api.js';
+import { exchange, getStatus as readStatus, usage } from '../src/js/account/api.js';
 
 const db = new DatabaseSync(':memory:');
 for (const file of ['0001_initial.sql','0002_google_auth_and_events.sql','0003_reward_intents.sql','0004_maintenance.sql']) {
@@ -206,7 +207,13 @@ try {
   assert.equal((await grant({...bonus,quotaDate:'2020-01-01'})).status,409);
   assert.equal((await grant({...bonus,operationId:'bad'})).status,400);
   const before = await getStatus(other);
-  for (const response of await Promise.all([grant(),grant()])) assert.equal((await response.json()).bonus,10);
+  for (const response of await Promise.all([grant(),grant()])) {
+    const receipt=await response.json();
+    assert.equal(receipt.bonus,10);
+    assert.equal(receipt.rewardCount,before.rewardCount+1);
+    assert.equal(receipt.remainingPhotos,before.remainingPhotos+10);
+    assert.ok(!('email' in receipt) && !('accountId' in receipt));
+  }
   assert.equal((await getStatus(other)).remainingPhotos,before.remainingPhotos+10);
   assert.equal((await grant({...bonus,operationId:crypto.randomUUID()})).status,200);
   assert.equal((await getStatus(other)).rewardCount,before.rewardCount+2);
