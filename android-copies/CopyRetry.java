@@ -11,6 +11,10 @@ final class CopyRetry {
         void showWait(boolean server);
         void sleepFor(long ms) throws InterruptedException;
         void restored();
+        default long version(){return 0;}
+        default boolean offline(){return false;}
+        default void log(String type,String action){}
+        default void sleepFor(long ms,long generation,boolean mustSettle)throws InterruptedException {sleepFor(ms);}
     }
     static final class Busy extends IOException {}
     static final class Cancelled extends Exception {}
@@ -29,28 +33,60 @@ final class CopyRetry {
     }
 
     <T> T call(boolean mustSettle, Request<T> request) throws Exception {
+        return call("",mustSettle,request);
+    }
+    <T> T call(String action,boolean mustSettle, Request<T> request) throws Exception {
         long start=monitor.now(), delay=1000;
-        boolean waiting=false;
+        boolean waiting=false, attempted=false;
         try {
             while(true){
-                if(waiting && !mustSettle && monitor.stopRequested())throw new Cancelled();
-                if(waiting && monitor.now()-start>=MAX_WAIT)
-                    throw new CopyJob.Pause("Sem resposta por 10 minutos. Confira a conexão e retome o lote.");
-                try {return request.send();}
-                catch(CopyJob.Limit | CopyJob.Pause | javax.net.ssl.SSLHandshakeException permanent){
-                    throw permanent;
+                if(!mustSettle && monitor.stopRequested())throw new Cancelled();
+                long left=MAX_WAIT-(monitor.now()-start);
+                if(left<=0)throw timeout(action);
+                long generation=monitor.version();
+                if(monitor.offline()){
+                    if(!waiting){
+                        pause(monitor.now());waiting=true;
+                        monitor.log("waiting",action);
+                    }
+                    monitor.showWait(false);
+                    // O prazo apenas revalida o estado local caso o Android omita o evento.
+                    monitor.sleepFor(Math.min(left,10000),generation,mustSettle);
+                    delay=1000;
+                    continue;
+                }
+                if(attempted)monitor.log("retry",action);
+                attempted=true;
+                monitor.log("attempt",action);
+                try {
+                    T receipt=request.send();
+                    monitor.log("success",action);
+                    return receipt;
+                }catch(CopyJob.Limit | CopyJob.Pause | javax.net.ssl.SSLHandshakeException permanent){
+                    monitor.log("rejected",action);throw permanent;
                 }catch(IOException transientError){
+                    boolean busy=transientError instanceof Busy;
+                    monitor.log(busy?"busy":"failure",action);
                     if(!mustSettle && monitor.stopRequested())throw new Cancelled();
-                    long left=MAX_WAIT-(monitor.now()-start);
-                    if(left<=0)throw new CopyJob.Pause("Sem resposta por 10 minutos. Confira a conexão e retome o lote.");
-                    if(!waiting){pause(start);waiting=true;}
-                    monitor.showWait(transientError instanceof Busy);
-                    monitor.sleepFor(Math.min(left,delay));
-                    delay=Math.min(delay*2,10000L);
+                    left=MAX_WAIT-(monitor.now()-start);
+                    if(left<=0)throw timeout(action);
+                    if(!waiting){
+                        pause(start);waiting=true;
+                        monitor.log("waiting",action);
+                    }
+                    monitor.showWait(busy);
+                    if(!monitor.offline()){
+                        monitor.sleepFor(Math.min(left,delay),generation,mustSettle);
+                        delay=Math.min(delay*2,10000L);
+                    }
                 }
             }
         }finally{
-            if(waiting){resume();monitor.restored();}
+            if(waiting){resume();monitor.log("waitEnded",action);monitor.restored();}
         }
+    }
+    private CopyJob.Pause timeout(String action){
+        monitor.log("timeout",action);
+        return new CopyJob.Pause("Sem resposta por 10 minutos. Confira a conexão e retome o lote.");
     }
 }

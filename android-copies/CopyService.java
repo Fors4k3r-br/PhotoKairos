@@ -27,7 +27,8 @@ public final class CopyService extends Service {
     private volatile boolean interrupted;
     volatile JSObject last=new JSObject();
     private volatile long started,base,refreshed;
-    private final Object signal=new Object();
+    volatile CopyLink signal;
+    private volatile CopyNetwork network;
     private volatile boolean waiting;
     volatile boolean authorized;
     volatile boolean releasing;
@@ -51,11 +52,19 @@ public final class CopyService extends Service {
             last=p;
             main.post(CopyService.this::refresh);
         }
-        public void sleepFor(long ms) throws InterruptedException {
-            synchronized(signal){
+        public boolean offline(){return signal.offline();}
+        public long version(){return signal.version();}
+        public void log(String type,String action){signal.log(type,action,now());}
+        public void sleepFor(long ms)throws InterruptedException {sleepFor(ms,version(),false);}
+        public void sleepFor(long ms,long generation,boolean mustSettle)throws InterruptedException {
+            CopyLink link=signal;
+            long timeout=link.offline()?Math.min(ms,network.fallbackMs()):ms;
+            synchronized(link){
                 if(lost())throw new InterruptedException();
-                signal.wait(ms);
+                if(link.version()==generation && (mustSettle||!stopping))link.wait(timeout);
+                if(lost())throw new InterruptedException();
             }
+            if(link.version()==generation)network.refresh();
         }
         public void restored(){
             waiting=false;
@@ -151,6 +160,15 @@ public final class CopyService extends Service {
             if(j==null || !id.equals(j.getString("id")) || !account.equals(j.getString("account")) ||
                 j.getString("state").matches("done|cancelled"))throw new IllegalStateException();
             base=j.optLong("elapsed");
+            JSONObject previous=j.optJSONObject("network");
+            CopyLink link=new CopyLink(SystemClock.elapsedRealtime(),previous==null?null:previous.optJSONObject("connectivity"));
+            CopyNetwork tracker=new CopyNetwork(this,link);
+            synchronized(this){
+                if(lost())throw new InterruptedException();
+                signal=link;
+                network=tracker;
+            }
+            tracker.start();
             CopyIO io=new CopyIO(this,j,token);
             worker=new CopyJob(j,io);
             try {
@@ -296,7 +314,7 @@ public final class CopyService extends Service {
     void requestCancel() {
         if (stopping) return;
         stopping = true;
-        synchronized(signal){signal.notifyAll();}
+        if(signal!=null)synchronized(signal){signal.notifyAll();}
         getSharedPreferences("copy_control",MODE_PRIVATE).edit().putString("cancel",id).apply();
         refresh();
     }
@@ -311,9 +329,9 @@ public final class CopyService extends Service {
         } catch (RuntimeException ignored) {}
     }
 
-    private void release() {
+    private synchronized void release() {
         if (current == this) current = null;
-        synchronized(signal){signal.notifyAll();}
+        if(network!=null)network.stop();
         main.removeCallbacksAndMessages(null);
         if (wake != null && wake.isHeld()) wake.release();
         if (cancel != null) cancel.cancel();

@@ -72,7 +72,12 @@ try {
   assert.equal(snapshot().byTypeMs.commit,30);
   assert.equal(snapshot().calls.ssv,null);
   assert.doesNotMatch(JSON.stringify(snapshot()),/secret|fake|operationId/);
+  const connectivity={state:'validated',waitMs:100,events:[{event:'offline'},{event:'validated'}]};
+  nativeMetrics({...job,network:{...job.network,connectivity}},true);
+  assert.deepEqual(snapshot().connectivity,connectivity);
+  assert.equal(snapshot(false).connectivity,undefined);
   resetMetrics();assert.equal(snapshot().totalCalls,0);
+  assert.equal(snapshot().connectivity,undefined);
 }finally{Date.now=clock;globalThis.fetch=originalFetch;}
 let task,elapsed=0,polls=0,note;
 const delays=[];

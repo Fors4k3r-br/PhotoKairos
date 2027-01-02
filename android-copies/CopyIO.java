@@ -17,7 +17,11 @@ final class CopyIO implements CopyJob.Port {
     final CopyStore store;
     final String token;
     CopyIO(CopyService s,JSONObject j,String t){service=s;job=j;token=t;store=new CopyStore(s);}
-    @Override public void persist(JSONObject data) throws Exception {if(service.lost())throw new IOException();store.save(data.put("elapsed",service.elapsed()));}
+    @Override public void persist(JSONObject data) throws Exception {
+        if(service.lost())throw new IOException();
+        if(!"running".equals(data.optString("state")))recordLink();
+        store.save(data.put("elapsed",service.elapsed()));
+    }
     @Override public void queueRelease(String op)throws Exception {
         if(!service.getPackageName().endsWith(".pro"))
             new CopyReleases(service,job.getString("account")).enqueue(op,
@@ -32,64 +36,78 @@ final class CopyIO implements CopyJob.Port {
     }
     private JSONObject api(String action,String op,int count) throws Exception {
         // Uma cópia já gravada precisa do recibo mesmo se o restante for cancelado.
-        return service.retry.call(action.equals("commit") || action.equals("cancel"), () -> {
-            if(service.lost())throw new InterruptedException();
-            HttpURLConnection c=(HttpURLConnection)new URL("API_BASE/api/"+action).openConnection();
-            long started=android.os.SystemClock.elapsedRealtime();
-            try {
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(20000);
-                c.setInstanceFollowRedirects(false);
-                c.setUseCaches(false);
-                c.setRequestProperty("Authorization","Bearer "+token);
-                if(op!=null){
-                    c.setRequestMethod("POST");
-                    c.setRequestProperty("Content-Type","application/json");
-                    c.setDoOutput(true);
-                    try(OutputStream out=c.getOutputStream()){
-                        JSONObject body=new JSONObject().put("operationId",op);
-                        if(count>0)body.put("photoCount",count);
-                        out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        try {
+            return service.retry.call(action,action.equals("commit") || action.equals("cancel"), () -> {
+                if(service.lost())throw new InterruptedException();
+                HttpURLConnection c=(HttpURLConnection)new URL("API_BASE/api/"+action).openConnection();
+                if(!service.signal.begin(c)){
+                    c.disconnect();
+                    throw new IOException();
+                }
+                long started=android.os.SystemClock.elapsedRealtime();
+                try {
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(20000);
+                    c.setInstanceFollowRedirects(false);
+                    c.setUseCaches(false);
+                    c.setRequestProperty("Authorization","Bearer "+token);
+                    if(op!=null){
+                        c.setRequestMethod("POST");
+                        c.setRequestProperty("Content-Type","application/json");
+                        c.setDoOutput(true);
+                        try(OutputStream out=c.getOutputStream()){
+                            JSONObject body=new JSONObject().put("operationId",op);
+                            if(count>0)body.put("photoCount",count);
+                            out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                        }
                     }
-                }
-                int code=c.getResponseCode();
-                if(code>=500 || code==429 || code==408)throw new CopyRetry.Busy();
-                if(code==409 && action.equals("cancel")){
-                    // O pedido de reserva pode nem ter chegado ao servidor.
-                    try(InputStream stream=c.getErrorStream()){
-                        if(stream!=null && "operation-id-conflict".equals(new JSONObject(
-                            new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8)).readLine()).optString("error")))
-                            throw new NoReservation();
+                    int code=c.getResponseCode();
+                    if(code>=500 || code==429 || code==408)throw new CopyRetry.Busy();
+                    if(code==409 && action.equals("cancel")){
+                        // O pedido de reserva pode nem ter chegado ao servidor.
+                        try(InputStream stream=c.getErrorStream()){
+                            if(stream!=null && "operation-id-conflict".equals(new JSONObject(
+                                new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8)).readLine()).optString("error")))
+                                throw new NoReservation();
+                        }
                     }
-                }
-                if(code==401)throw new CopyJob.Pause("Entre novamente para retomar.");
-                if(code==409 && (action.equals("reserve") || action.equals("commit"))){
-                    try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getErrorStream()))){
-                        if("daily-quota-exceeded".equals(new JSONObject(r.readLine()).optString("error")))throw new CopyJob.Limit();
+                    if(code==401)throw new CopyJob.Pause("Entre novamente para retomar.");
+                    if(code==409 && (action.equals("reserve") || action.equals("commit"))){
+                        try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getErrorStream()))){
+                            if("daily-quota-exceeded".equals(new JSONObject(r.readLine()).optString("error")))throw new CopyJob.Limit();
+                        }
                     }
+                    if(code!=200)throw new CopyJob.Pause("Operação não confirmada. Confira o saldo e a pasta antes de retomar.");
+                    try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
+                        String body=r.readLine();
+                        if(body==null || body.isEmpty())throw new EOFException();
+                        try{return new JSONObject(body);}
+                        catch(JSONException incomplete){throw new IOException(incomplete);}
+                    }
+                }finally{
+                    service.signal.end(c);
+                    c.disconnect();
+                    // Contar cada tentativa, inclusive falhas. Não persistir parâmetros.
+                    JSONObject network=job.optJSONObject("network");
+                    if(network==null){network=new JSONObject();job.put("network",network);}
+                    JSONObject calls=network.optJSONObject("calls");
+                    if(calls==null){calls=new JSONObject();network.put("calls",calls);}
+                    calls.put(action,calls.optInt(action)+1);
+                    long ms=android.os.SystemClock.elapsedRealtime()-started;
+                    JSONObject times=network.optJSONObject("byTypeMs");
+                    if(times==null){times=new JSONObject();network.put("byTypeMs",times);}
+                    times.put(action,times.optLong(action)+ms);
+                    network.put("requestMs",network.optLong("requestMs")+ms);
                 }
-                if(code!=200)throw new CopyJob.Pause("Operação não confirmada. Confira o saldo e a pasta antes de retomar.");
-                try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
-                    String body=r.readLine();
-                    if(body==null || body.isEmpty())throw new EOFException();
-                    try{return new JSONObject(body);}
-                    catch(JSONException incomplete){throw new IOException(incomplete);}
-                }
-            }finally{
-                c.disconnect();
-                // Contar cada tentativa, inclusive falhas. Não persistir parâmetros.
-                JSONObject network=job.optJSONObject("network");
-                if(network==null){network=new JSONObject();job.put("network",network);}
-                JSONObject calls=network.optJSONObject("calls");
-                if(calls==null){calls=new JSONObject();network.put("calls",calls);}
-                calls.put(action,calls.optInt(action)+1);
-                long ms=android.os.SystemClock.elapsedRealtime()-started;
-                JSONObject times=network.optJSONObject("byTypeMs");
-                if(times==null){times=new JSONObject();network.put("byTypeMs",times);}
-                times.put(action,times.optLong(action)+ms);
-                network.put("requestMs",network.optLong("requestMs")+ms);
-            }
-        });
+            });
+        }finally{recordLink();}
+    }
+    private void recordLink(){
+        try{
+            JSONObject network=job.optJSONObject("network");
+            if(network==null){network=new JSONObject();job.put("network",network);}
+            network.put("connectivity",service.signal.snapshot(android.os.SystemClock.elapsedRealtime()));
+        }catch(JSONException ignored){}
     }
     static final class NoReservation extends CopyJob.Pause {
         NoReservation(){super("Reserva não localizada.");}

@@ -26,6 +26,7 @@ export function snapshot(includeNative=true){
   const result=empty();
   for(const data of [current,prior,...(includeNative?native.values():[])]){
     if(!data)continue;
+    if(includeNative && data.connectivity)result.connectivity=data.connectivity;
     for(const key of types)result.calls[key]+=Number(data.calls?.[key])||0;
     for(const key of types)result.byTypeMs[key]+=Number(data.byTypeMs?.[key])||0;
     for(const key of ['requestMs','cacheHits','shared'])result[key]+=Number(data[key])||0;

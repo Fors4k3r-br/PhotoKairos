@@ -21,7 +21,7 @@ for (const edition of ['free','pro']) {
     writeFileSync(manifest,'<manifest><application></application></manifest>');
     install(dir); install(dir);
     const xml = readFileSync(manifest,'utf8');
-    for(const key of ['POST_NOTIFICATIONS','FOREGROUND_SERVICE_DATA_SYNC','FOREGROUND_SERVICE_MEDIA_PROCESSING','WAKE_LOCK','<service','<receiver'])
+    for(const key of ['ACCESS_NETWORK_STATE','POST_NOTIFICATIONS','FOREGROUND_SERVICE_DATA_SYNC','FOREGROUND_SERVICE_MEDIA_PROCESSING','WAKE_LOCK','<service','<receiver'])
       assert.equal(xml.split(key).length,2);
     assert.equal(xml.split('android:exported="false"').length,3);
     const service = readFileSync(join(dir,'src/main/java/br/com/photokairos/copies/CopyService.java'),'utf8');
@@ -38,6 +38,11 @@ for (const edition of ['free','pro']) {
     assert.equal(releases.includes('photokairos-demo.'),process.env.VITE_DEMO_REWARDS==='true');
     assert.ok(service.indexOf('io.release(op)')>0 && service.indexOf('io.release(op)')<service.indexOf('releases.remove(op)'));
     assert.ok(service.includes('Aguardando liberação do crédito'));
+    const network=readFileSync(join(dir,'src/main/java/br/com/photokairos/copies/CopyNetwork.java'),'utf8');
+    for(const key of ['registerDefaultNetworkCallback','unregisterNetworkCallback','NET_CAPABILITY_VALIDATED','NET_CAPABILITY_INTERNET','onLost','onCapabilitiesChanged'])
+      assert.ok(network.includes(key));
+    assert.ok(service.includes('tracker.start()')&&service.includes('network.stop()'));
+    assert.ok(io.includes('service.signal.begin(c)')&&io.includes('service.signal.end(c)'));
     assert.ok(retry.includes('MAX_WAIT') && io.includes('service.retry.call('));
     assert.ok(service.includes('boolean pro=io.authorize();') && service.includes('worker.execute(pro);'));
     assert.ok(service.includes('Aguardando conexão com a internet…'));

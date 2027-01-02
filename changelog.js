@@ -1,7 +1,14 @@
-export const APP_VERSION = '0.7.23';
-export const APP_BUILD = 123;
+export const APP_VERSION = '0.7.24';
+export const APP_BUILD = 124;
 
 export const CHANGELOG = [
+  {
+    version: '0.7.24', build: 124, date: '2027-01-02',
+    changes: [
+      'Nos APKs Free e Pro, a fila de cópias aguarda a validação da rede pelo Android e retoma a operação pendente ao receber o evento de reconexão.',
+      'O diagnóstico da fila registra mudanças de conectividade, esperas, tentativas e tempos de resposta.'
+    ]
+  },
   {
     version: '0.7.23', build: 123, date: '2027-01-02',
     changes: [

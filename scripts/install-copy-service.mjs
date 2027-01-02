@@ -11,6 +11,8 @@ export function install(root='android/app') {
   const manifest=join(main,'AndroidManifest.xml');
   let xml=readFileSync(manifest,'utf8');
   const service='br.com.photokairos.copies.CopyService';
+  if(!xml.includes('android.permission.ACCESS_NETWORK_STATE'))
+    xml=xml.replace('<application','    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n<application');
   if(xml.includes(service)){
     xml=xml.replace(/(<service android:name="br\.com\.photokairos\.copies\.CopyService"[^>]*android:stopWithTask=")true"/,'$1false"');
     writeFileSync(manifest,xml);
@@ -25,6 +27,7 @@ export function install(root='android/app') {
     writeFileSync(manifest,xml);
   }
   for (const [file,path] of Object.entries({
+    "CopyNetwork.java":"java/br/com/photokairos/copies","CopyLink.java":"java/br/com/photokairos/copies",
     "CopyRetry.java":"java/br/com/photokairos/copies","CopyReleases.java":"java/br/com/photokairos/copies","CopyJob.java":"java/br/com/photokairos/copies","CopyStore.java":"java/br/com/photokairos/copies","CopyIO.java":"java/br/com/photokairos/copies",
     'CopyPlugin.java':'java/br/com/photokairos/copies','CopyService.java':'java/br/com/photokairos/copies',
     'ic_copy_status.xml':'res/drawable','copy_progress.xml':'res/layout'
